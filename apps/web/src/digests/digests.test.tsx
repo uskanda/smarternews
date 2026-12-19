@@ -262,6 +262,72 @@ describe("the digests page", () => {
     await server.digests.idle();
   });
 
+  describe("a digest made while the page is open", () => {
+    /** Two digests, the page open on the latest, and a third one made by the server. */
+    async function third() {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const made = await twoDigests();
+      const view = renderApp({ server: made.server, route: "/digests" });
+      expect(await within(await screen.findByRole("region", { name: "ダイジェスト" })).findByText("Evening summary")).toBeInTheDocument();
+      made.server.clock.set("2026-03-01T22:00:00.000Z");
+      made.server.article(made.security.id, { title: "Night story" });
+      made.server.clock.set("2026-03-01T23:00:00.000Z");
+      made.script.say("Night summary");
+      return { ...made, ...view };
+    }
+
+    it("keeps the digest shown, and links to the new one beside いま作る", async () => {
+      const { server, user } = await third();
+      await build(server);
+
+      await vi.advanceTimersByTimeAsync(61_000);
+
+      await waitFor(() => expect(within(past()).getAllByRole("link")).toHaveLength(3));
+      expect(within(page()).getByText("Evening summary")).toBeInTheDocument();
+      const latest = within(past()).getAllByRole("link")[0]!.getAttribute("href");
+      const fresh = screen.getByRole("link", { name: "新しいダイジェストがあります" });
+      expect(fresh).toHaveAttribute("href", latest);
+
+      await user.click(fresh);
+
+      expect(await within(page()).findByText("Night summary")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "新しいダイジェストがあります" })).not.toBeInTheDocument();
+    });
+
+    it("shows the new one when it was asked for here", async () => {
+      const { user } = await third();
+
+      await user.click(screen.getByRole("button", { name: "いま作る" }));
+      await vi.advanceTimersByTimeAsync(5_500);
+
+      expect(await within(page()).findByText("Night summary")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "新しいダイジェストがあります" })).not.toBeInTheDocument();
+    });
+
+    it("says only that one is being made when it was not asked for here, and shows the first one when it is done", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const server = makeServer("2026-03-01T06:00:00.000Z", {
+        digest: async (request) => {
+          await gate;
+          return answer("Made on schedule")(request);
+        },
+      });
+      server.article(server.category().id);
+      server.digests.buildNow();
+
+      renderApp({ server, route: "/digests" });
+
+      expect(await screen.findByText("作っています。")).toBeInTheDocument();
+      expect(screen.queryByText(/できあがると表示されます/)).not.toBeInTheDocument();
+      release();
+      await server.digests.idle();
+      await vi.advanceTimersByTimeAsync(5_500);
+      expect(await within(await screen.findByRole("region", { name: "ダイジェスト" })).findByText("Made on schedule")).toBeInTheDocument();
+    });
+  });
+
   it("says that the digest asked for does not exist", async () => {
     const { server } = await twoDigests();
     renderApp({ server, route: "/digests/999" });
