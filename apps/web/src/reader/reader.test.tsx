@@ -1543,6 +1543,116 @@ describe("read state", () => {
     });
   });
 
+  describe("rows that a refetch brings", () => {
+    /** The button that stands for 読み直す while rows are held. */
+    const notice = (count: number) => screen.queryByRole("button", { name: `新着${count}件` });
+
+    /** An unread list newest first, open at its top, and an article made after it was shown. */
+    async function arrived(route = "/unread") {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      onTestFinished(() => void vi.useRealTimers());
+      const server = makeServer();
+      const category = server.category("Tools");
+      const ids = articles(server, category.id, [{ title: "First" }, { title: "Second" }]);
+      const view = renderApp({ server, route });
+      await waitFor(() => expect(rowTitles()).toEqual(["Second", "First"]));
+      const late = server.article(category.id, { title: "Arrived later" });
+      server.clock.advance(MINUTE);
+      return { ...view, server, category, ids, late };
+    }
+
+    it("keeps the rows where they are, and says in the header how many arrived, while the unread count grows", async () => {
+      const { user } = await arrived();
+      await waitFor(() => expect(within(nav()).getByRole("link", { name: /^未読/ })).toHaveTextContent("2"));
+
+      await vi.advanceTimersByTimeAsync(61_000);
+
+      await waitFor(() => expect(notice(1)).toBeInTheDocument());
+      expect(notice(1)).toHaveAttribute("title", expect.stringContaining("新しい記事が1件あります"));
+      expect(rowTitles()).toEqual(["Second", "First"]);
+      expect(screen.queryByRole("button", { name: "読み直す" })).not.toBeInTheDocument();
+      await waitFor(() => expect(within(nav()).getByRole("link", { name: /^未読/ })).toHaveTextContent("3"));
+
+      await user.click(notice(1)!);
+
+      await waitFor(() => expect(rowTitles()).toEqual(["Arrived later", "Second", "First"]));
+      expect(screen.getByRole("button", { name: "読み直す" })).toBeInTheDocument();
+      expect(notice(1)).toBeNull();
+    });
+
+    it("lets the held rows in with r", async () => {
+      const { user } = await arrived();
+      await vi.advanceTimersByTimeAsync(61_000);
+      await waitFor(() => expect(notice(1)).toBeInTheDocument());
+
+      await user.keyboard("r");
+
+      await waitFor(() => expect(rowTitles()).toEqual(["Arrived later", "Second", "First"]));
+    });
+
+    it("lets the held rows in when the list is chosen again", async () => {
+      const { user } = await arrived();
+      await vi.advanceTimersByTimeAsync(61_000);
+      await waitFor(() => expect(notice(1)).toBeInTheDocument());
+
+      await user.click(within(nav()).getByRole("link", { name: /^Tools/ }));
+      await screen.findByRole("heading", { level: 1, name: "Tools" });
+      await waitFor(() => expect(rowTitles()).toEqual(["Arrived later", "Second", "First"]));
+      await user.click(within(nav()).getByRole("link", { name: /^未読/ }));
+      await screen.findByRole("heading", { level: 1, name: "未読" });
+
+      await waitFor(() => expect(rowTitles()).toEqual(["Arrived later", "Second", "First"]));
+      expect(notice(1)).toBeNull();
+    });
+
+    it("holds the rows that arrive in a list shown empty", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      onTestFinished(() => void vi.useRealTimers());
+      const server = makeServer();
+      const category = server.category();
+      renderApp({ server });
+      await screen.findByText("未読の記事はありません。");
+      server.article(category.id, { title: "Arrived later" });
+
+      await vi.advanceTimersByTimeAsync(61_000);
+
+      await waitFor(() => expect(notice(1)).toBeInTheDocument());
+      expect(screen.queryByRole("link", { name: /Arrived later/ })).not.toBeInTheDocument();
+    });
+
+    it("leaves the held rows unread when everything shown is marked read", async () => {
+      const { user, server, ids, late } = await arrived();
+      await vi.advanceTimersByTimeAsync(61_000);
+      await waitFor(() => expect(notice(1)).toBeInTheDocument());
+
+      await user.click(screen.getByRole("button", { name: "すべて既読にする" }));
+
+      await waitFor(() => expect(ids.map((id) => getArticle(server.db, id).isRead)).toEqual([true, true]));
+      expect(getArticle(server.db, late).isRead).toBe(false);
+      await waitFor(() => expect(rowTitles()).toEqual(["Arrived later"]));
+    });
+
+    it("adds what the next page brings below the rows shown at once", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      onTestFinished(() => void vi.useRealTimers());
+      const server = makeServer();
+      articles(
+        server,
+        server.category().id,
+        Array.from({ length: 51 }, (_, index) => ({ title: `Story ${index + 1}` })),
+      );
+      renderApp({ server });
+      await screen.findByRole("link", { name: /Story 51/ });
+      expect(rowTitles()).toHaveLength(50);
+
+      act(() => intersect(moreMark()!));
+
+      await waitFor(() => expect(rowTitles()).toHaveLength(51));
+      expect(rowTitles().at(-1)).toBe("Story 1");
+      expect(notice(1)).toBeNull();
+    });
+  });
+
   it("puts an article back to unread on request", async () => {
     const server = makeServer();
     const id = server.article(server.category().id, { title: "Later" });
