@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd agent for macOS, the counterpart of smarternews.service. Install with:
+    cp examples/io.github.uskanda.smarternews.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.uskanda.smarternews.plist
+  Stop it for good with `launchctl bootout gui/$(id -u)/io.github.uskanda.smarternews`, restart it with
+  `launchctl kickstart -k gui/$(id -u)/io.github.uskanda.smarternews`.
+
+  The command below runs from the repository at ~/smarternews; change the `cd` if you cloned it elsewhere.
+  launchd expands neither ~ nor $HOME in its own keys, so every path is in the shell command, which does.
+
+  The two Node flags cap the JavaScript heap. Without them, Node sizes the heap from the machine's memory: on a
+  Mac with many gigabytes the server keeps several hundred MB it no longer uses, and a runaway can take the
+  whole machine down before Node gives up. 256 MB leaves room for the largest page the server accepts (2 MB);
+  below about 160 MB such a page can end the process for want of memory.
+
+  Optional: API keys the providers and the translation API read, such as ANTHROPIC_API_KEY, go into
+  ~/.config/smarternews/env as lines of NAME=value, in a file only you can read (chmod 600). The command reads
+  it when it exists. Keep the keys out of this file.
+
+  Output goes to ~/Library/Logs/smarternews.log.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>io.github.uskanda.smarternews</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>
+      cd "$HOME/smarternews" || exit 1
+      # Homebrew's node and the `claude` command, which the default provider runs, must be on this PATH.
+      export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+      if [ -f "$HOME/.config/smarternews/env" ]; then set -a; . "$HOME/.config/smarternews/env"; set +a; fi
+      exec node --max-old-space-size=256 --max-semi-space-size=4 apps/server/src/main.ts serve \
+        &gt;&gt;"$HOME/Library/Logs/smarternews.log" 2&gt;&amp;1
+    </string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- Come back after any exit, a clean one included, as Restart=always does in the systemd unit. -->
+  <key>KeepAlive</key>
+  <true/>
+  <!-- At most one start every 30 seconds, as RestartSec=30 does. -->
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+</dict>
+</plist>
