@@ -5,6 +5,8 @@ import type { ModelPricing } from "./pricing.ts";
 
 export interface AnthropicOptions {
   apiKey: string;
+  /** Left out, Anthropic's own address. A gateway in front of the API is reached through this. */
+  baseUrl?: string;
   model: string;
   /** Left out, the model's own default applies. */
   effort?: "low" | "medium" | "high";
@@ -72,7 +74,11 @@ function describeFailure(error: unknown): Error {
 
 /** Calls the Messages API of Anthropic, and counts what each call used so that its cost can be kept. */
 export function createAnthropicAdapter(options: AnthropicOptions): LlmAdapter {
-  const client = new Anthropic({ apiKey: options.apiKey, ...(options.fetchImpl ? { fetch: options.fetchImpl } : {}) });
+  const client = new Anthropic({
+    apiKey: options.apiKey,
+    ...(options.baseUrl ? { baseURL: options.baseUrl } : {}),
+    ...(options.fetchImpl ? { fetch: options.fetchImpl } : {}),
+  });
   return {
     capabilities: { webSearch: true },
     async complete(request: LlmRequest) {

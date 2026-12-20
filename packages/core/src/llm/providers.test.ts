@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ConfigError, parseConfig } from "../config.ts";
 import { createTestDb, fakeClock } from "../testing/db.ts";
 import { buildProviders } from "./providers.ts";
@@ -53,6 +53,26 @@ tasks: { default: smart }
     expect(start).toThrow(ConfigError);
     expect(start).toThrow(/"smart".*SMART_KEY/);
     expect(start).not.toThrow(/the-fast-key/);
+  });
+
+  it("sends the calls of a provider to the address of its gateway", async () => {
+    const urls: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ type: "error", error: { type: "api_error", message: "stop" } }), { status: 400 });
+    }) as typeof fetch;
+    const text = "providers:\n  smart: { adapter: anthropic, model: claude-sonnet-5-5, baseUrl: \"http://127.0.0.1:1/gw\" }\n";
+    vi.stubGlobal("fetch", fetchImpl);
+    try {
+      const provider = buildProviders(parseConfig(text), { ANTHROPIC_API_KEY: "k" }).get("smart")!;
+      const signal = new AbortController().signal;
+      await expect(
+        provider.adapter.complete({ system: "s", prompt: "p", outputSchema: { type: "object" }, webSearch: false, timeoutMs: 1000, signal }),
+      ).rejects.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(urls).toEqual(["http://127.0.0.1:1/gw/v1/messages"]);
   });
 
   it("refuses a model without prices, naming the provider and the model", () => {
