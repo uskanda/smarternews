@@ -68,10 +68,14 @@ const request = (over: Partial<LlmRequest> = {}): LlmRequest => ({
   ...over,
 });
 
-function adapter(fetchImpl: typeof fetch, options: { model?: string; effort?: "low" | "medium" | "high"; maxWebSearches?: number } = {}) {
+function adapter(
+  fetchImpl: typeof fetch,
+  options: { model?: string; effort?: "low" | "medium" | "high"; maxWebSearches?: number; baseUrl?: string } = {},
+) {
   const model = options.model ?? "claude-sonnet-5-5";
   return createAnthropicAdapter({
     apiKey: "sk-ant-secret-key",
+    baseUrl: options.baseUrl,
     model,
     effort: options.effort,
     maxWebSearches: options.maxWebSearches ?? 5,
@@ -97,6 +101,17 @@ describe("the Anthropic API adapter", () => {
       messages: [{ role: "user", content: "PROMPT TEXT" }],
       output_config: { format: { type: "json_schema", schema } },
     });
+  });
+
+  it("sends the same request, key and all, to the configured address of a gateway", async () => {
+    const { fetchImpl, seen } = recorded([message('{"ok": true}')]);
+
+    await expect(adapter(fetchImpl, { baseUrl: "http://127.0.0.1:8080/anthropic" }).complete(request())).resolves.toMatchObject({
+      answer: { ok: true },
+    });
+    expect(seen[0]!.url).toBe("http://127.0.0.1:8080/anthropic/v1/messages");
+    expect(seen[0]!.headers.get("authorization")).toBe("Bearer sk-ant-secret-key");
+    expect(seen[0]!.body).toMatchObject({ model: "claude-sonnet-5-5", output_config: { format: { type: "json_schema", schema } } });
   });
 
   it("gives no tools to a task other than the search, and no effort unless one is configured", async () => {

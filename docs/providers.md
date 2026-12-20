@@ -84,6 +84,23 @@ This adapter calls the Messages API of Anthropic with the official SDK. No comma
 
 Every task gets the output schema as a structured output. The API refuses some JSON Schema constraints, such as string lengths and number ranges. The adapter leaves those out of what it sends, and the server still checks the answer against the full schema. Tasks other than `search` get no tools. For `search` the adapter gives the model the API's server-side web search and page fetching, with `maxWebSearches` (default 5) as the most uses of each in one call.
 
+### Calling the API through a gateway
+
+```yaml
+providers:
+  smart:
+    adapter: anthropic
+    model: claude-sonnet-5-5
+    baseUrl: http://127.0.0.1:8080/anthropic
+    apiKeyEnv: GATEWAY_API_KEY
+```
+
+`baseUrl` points the adapter at another server that serves the Messages API, such as an LLM gateway that holds the Anthropic key and forwards the calls. The adapter appends `/v1/messages` to it, so give the address under which the gateway answers as Anthropic does. Left out, the calls go to Anthropic's own address.
+
+The request is the same as without a gateway: the model ID, the structured output, `effort` and, for `search`, the server-side web search and page fetching. A gateway that converts requests rather than passing them on unchanged may drop some of these, so choose the route of the gateway that forwards the body as it is.
+
+The value of `apiKeyEnv` is sent as a bearer token in the `Authorization` header, whatever the address. Behind a gateway, it holds the key the gateway asks for, such as a key the gateway issued, and the Anthropic key stays with the gateway. A gateway that asks for no key still needs the variable to hold some value, because the server does not start while it is empty. The prices and the monthly budget work as without a gateway, from the tokens each answer reports.
+
 ### What the calls cost
 
 Each answer reports the tokens the call used: input, output, cache reads and cache writes, and the number of web searches. The API does not report a price, so the server multiplies these counts by the unit prices of the model and stores the result with the call. It ships the public prices of `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-sonnet-4-6`, `claude-haiku-5-5` and `claude-haiku-4-5`, and $0.01 per web search. For `claude-haiku-5-5`, a call whose prompt is over 100,000 tokens is priced at the higher rate.
