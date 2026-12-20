@@ -1,6 +1,6 @@
 import type { ArticleSummary } from "@smarternews/core/api";
 import { describe, expect, it } from "vitest";
-import { mergeKept, sortKeyFor } from "./merge.ts";
+import { holdArrivals, mergeKept, sortKeyFor } from "./merge.ts";
 
 const item = (id: number, updatedAt: string, isRead = false): ArticleSummary =>
   ({ id, updatedAt, isRead, title: `Article ${id}` }) as ArticleSummary;
@@ -85,5 +85,57 @@ describe("mergeKept oldest first", () => {
     const kept = [item(2, "2026-03-01T12:01:00Z", true), item(4, "2026-03-01T12:02:00Z", true)];
     expect(mergeKept(fetched, kept, undefined, "oldest").map((entry) => entry.id)).toEqual([1, 2, 3, 4, 5]);
     expect(mergeKept(fetched, kept).map((entry) => entry.id)).toEqual([5, 4, 3, 2, 1]);
+  });
+});
+
+describe("holdArrivals", () => {
+  const ids = (rows: ArticleSummary[]) => rows.map((entry) => entry.id);
+  const at = (minute: number) => `2026-03-01T12:${String(minute).padStart(2, "0")}:00Z`;
+
+  it("holds back a row that arrives above the rows shown, and shows the rows shown as they come", () => {
+    const fetched = [item(4, at(4)), item(3, at(3)), item(2, at(2)), item(1, at(1))];
+    const result = holdArrivals(fetched, new Set([3, 2, 1]));
+    expect(ids(result.shown)).toEqual([3, 2, 1]);
+    expect(result.held).toEqual([4]);
+  });
+
+  it("holds back a row that arrives between two rows shown", () => {
+    const fetched = [item(5, at(5)), item(4, at(4)), item(3, at(3)), item(1, at(1))];
+    const result = holdArrivals(fetched, new Set([5, 3, 1]));
+    expect(ids(result.shown)).toEqual([5, 3, 1]);
+    expect(result.held).toEqual([4]);
+  });
+
+  it("shows at once a row below the last row shown, as the next page brings it", () => {
+    const fetched = [item(3, at(3)), item(2, at(2)), item(1, at(1))];
+    const result = holdArrivals(fetched, new Set([3]));
+    expect(ids(result.shown)).toEqual([3, 2, 1]);
+    expect(result.held).toEqual([]);
+  });
+
+  it("lets a row shown before leave the list", () => {
+    const fetched = [item(4, at(4)), item(1, at(1))];
+    const result = holdArrivals(fetched, new Set([2, 1]));
+    expect(ids(result.shown)).toEqual([1]);
+    expect(result.held).toEqual([4]);
+  });
+
+  it("holds back every row that arrives in a list shown empty", () => {
+    const fetched = [item(2, at(2)), item(1, at(1))];
+    const result = holdArrivals(fetched, new Set());
+    expect(ids(result.shown)).toEqual([]);
+    expect(result.held).toEqual([2, 1]);
+  });
+
+  it("never holds the row of the article being read", () => {
+    const fetched = [item(4, at(4)), item(3, at(3)), item(2, at(2))];
+    const result = holdArrivals(fetched, new Set([2]), 3);
+    expect(ids(result.shown)).toEqual([3, 2]);
+    expect(result.held).toEqual([4]);
+  });
+
+  it("returns the very rows it got when nothing is held, so that what is drawn from them is not drawn again", () => {
+    const fetched = [item(2, at(2)), item(1, at(1))];
+    expect(holdArrivals(fetched, new Set([2, 1])).shown).toBe(fetched);
   });
 });

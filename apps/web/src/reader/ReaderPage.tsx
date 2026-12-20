@@ -44,6 +44,7 @@ import {
   hasSortMenu,
   listFormatOf,
   listKey as keyOf,
+  holdArrivals,
   listSortOf,
   mergeKept,
   nextTarget,
@@ -114,6 +115,18 @@ const EMPTY: ArticleSummary[] = [];
 /** Whether a query's last fetch failed, with or without data from before. */
 const hasFailed = (query: Query): boolean => query.state.status === "error";
 const NO_IDS: ReadonlySet<number> = new Set();
+const NO_HELD: number[] = [];
+
+/**
+ * What the user has seen of a list newest first: the rows shown, and the time the server read the list then.
+ * `ids` is null while it waits for a fetch that ends after `since`, the time of the data it was asked at.
+ */
+interface ListBase {
+  key: string;
+  ids: ReadonlySet<number> | null;
+  since: number;
+  asOf: string | undefined;
+}
 
 /**
  * What an empty list says. The importance filter comes first, since it may be why nothing is left; read articles
@@ -373,6 +386,37 @@ export function ReaderPage({ view }: { view: View }) {
     () => (noArticles ? undefined : (searching ? results.data : isMention ? mentionList.data : list.data)?.pages.flatMap((page) => page.items)) ?? EMPTY,
     [noArticles, searching, isMention, results.data, mentionList.data, list.data],
   );
+  // Rows a refetch brings above the rows shown wait for the user: shown at once, they would push down the row
+  // about to be opened. Only a list newest first, fetched again by itself, holds them; an oldest first one adds
+  // them at its end, where they move nothing. `base` is what the user has seen of the list, and the time the
+  // server read it then. It is taken again once a fetch that is under way, or that the user asked for, is done.
+  const holding = !searching && !isMention && !isEvents && !noArticles && sort === "newest";
+  const baseKey = `${holding ? "hold" : "free"}|${sort}|${format}|${JSON.stringify(filter)}`;
+  const [base, setBase] = useState<ListBase>(() => ({ key: baseKey, ids: null, since: list.isFetching ? list.dataUpdatedAt : -1, asOf: undefined }));
+  let currentBase = base;
+  if (base.key !== baseKey) {
+    currentBase = { key: baseKey, ids: null, since: list.isFetching ? list.dataUpdatedAt : -1, asOf: undefined };
+    setBase(currentBase);
+  }
+  if (holding && currentBase.ids === null && list.data !== undefined && list.dataUpdatedAt > currentBase.since) {
+    currentBase = { ...currentBase, ids: new Set(list.data.pages.flatMap((page) => page.items.map((item) => item.id))), asOf: list.data.pages[0]?.asOf };
+    setBase(currentBase);
+  }
+  const baseIds = holding ? currentBase.ids : null;
+  // The article being read is never held: an annotation can bring back its row, hidden by a filter until then.
+  const { shown: visible, held } = useMemo(
+    () => (baseIds === null ? { shown: fetched, held: NO_HELD } : holdArrivals(fetched, baseIds, articleId)),
+    [fetched, baseIds, articleId],
+  );
+  // What the next page brings joins what the user has seen, so that a row a later refetch puts above it is held.
+  if (baseIds !== null && visible.some((item) => !baseIds.has(item.id))) {
+    setBase({ ...currentBase, ids: new Set([...baseIds, ...visible.map((item) => item.id)]) });
+  }
+  /** Shows what the next fetch brings as it comes, and takes what the user has seen again from it. */
+  function retakeBase() {
+    setBase({ key: baseKey, ids: null, since: list.dataUpdatedAt, asOf: undefined });
+  }
+
   const excerpts = useMemo(
     () => new Map(results.data?.pages.flatMap((page) => page.items.map((item) => [item.id, item] as const)) ?? []),
     [results.data],
@@ -413,7 +457,7 @@ export function ReaderPage({ view }: { view: View }) {
   const arrived = active.data !== undefined;
   const items = useMemo(() => {
     if (noArticles) return EMPTY;
-    if (!arrived) return fetched;
+    if (!arrived) return visible;
     const fresh = new Map(fetched.map((item) => [item.id, item]));
     if (opened) fresh.set(opened.id, opened);
     const rows = (kept.key === listKey ? kept.items : []).map((item) => {
@@ -422,8 +466,8 @@ export function ReaderPage({ view }: { view: View }) {
       if (latest.updatedAt > item.updatedAt) return latest;
       return { ...latest, isRead: item.isRead, starred: item.starred, starredAt: item.starredAt, readAt: item.readAt };
     });
-    return mergeKept(fetched, rows, sortKey, sort);
-  }, [noArticles, arrived, fetched, opened, kept, listKey, sortKey, sort]);
+    return mergeKept(visible, rows, sortKey, sort);
+  }, [noArticles, arrived, fetched, visible, opened, kept, listKey, sortKey, sort]);
   // The kept rows are outside the cache: what changes an article there, a translated title or a change of flags
   // undone after a failure, is put on them here.
   useArticlePatchListener((id, patch) =>
@@ -689,6 +733,7 @@ export function ReaderPage({ view }: { view: View }) {
 
   function refresh() {
     setKept({ key: listKey, items: [] });
+    retakeBase();
     setRefreshes((count) => count + 1);
     return Promise.all([
       client.invalidateQueries({ queryKey: ["articles"] }),
@@ -707,7 +752,7 @@ export function ReaderPage({ view }: { view: View }) {
     if (refreshing) return;
     setRefreshing(true);
     const listQueryKey = isSearch ? ["articles", "search", searchQuery] : isMention ? ["articles", "mention", mentionName] : ["articles", filter];
-    const before = [...fetched, ...(kept.key === listKey ? kept.items : [])].map((item) => item.id);
+    const before = [...visible, ...(kept.key === listKey ? kept.items : [])].map((item) => item.id);
     const complete = !active.hasNextPage;
     try {
       await refresh();
@@ -767,6 +812,8 @@ export function ReaderPage({ view }: { view: View }) {
       toast({ message: "既読を取り消せませんでした", durationMs: 10_000, action: { label: "もう一度試す", run: () => void undoMarkAll(ids) } });
       return;
     }
+    // What comes back was asked for: it joins the list without waiting for the user.
+    retakeBase();
     void client.invalidateQueries({ queryKey: ["articles"] });
     void client.invalidateQueries({ queryKey: ["counts"] });
   }
@@ -795,9 +842,10 @@ export function ReaderPage({ view }: { view: View }) {
   async function markRead(before: (asOf: string) => string, advance: boolean, none: string) {
     if (!listControls) return;
     // When the server read the list: what arrived later stays unread, and what is on pages not loaded yet is
-    // marked too, whatever the order. A refetch reads the first page again, and moves the time with it.
-    const asOf = list.data?.pages[0]?.asOf;
-    if (asOf === undefined || fetched.length === 0) return;
+    // marked too, whatever the order. A refetch reads the first page again, and moves the time with it, unless
+    // it brought rows that are held: those the user has not seen stay unread.
+    const asOf = held.length > 0 && currentBase.asOf !== undefined ? currentBase.asOf : list.data?.pages[0]?.asOf;
+    if (asOf === undefined || visible.length === 0) return;
     try {
       const result = await api.markRead({ before: before(asOf), ...(target ? targetScope(target) : {}), ...(importantOnly ? { minImportance: 4 } : {}) });
       void refresh();
@@ -1046,7 +1094,7 @@ export function ReaderPage({ view }: { view: View }) {
   // A page not loaded yet may hold unread articles, which marking all as read takes too. An event category has no
   // switch for the read events, but its unread ones are still a list to finish.
   const canMarkAll =
-    listControls && (view === "unread" || readToggle || isEvents) && (fetched.some((item) => !item.isRead) || Boolean(active.hasNextPage));
+    listControls && (view === "unread" || readToggle || isEvents) && (visible.some((item) => !item.isRead) || Boolean(active.hasNextPage));
   useHotkeys(
     {
       // The list of annotations moves through its own rows.
@@ -1134,9 +1182,17 @@ export function ReaderPage({ view }: { view: View }) {
           <MarkOlderMenu disabled={markingAll} onChoose={(period) => void runMarkAll(() => markOlderRead(period))} />
         </span>
       ) : null}
-      <Button onClick={() => void refreshByUser()} disabled={refreshing}>
-        {refreshing ? "読み直し中…" : "読み直す"}
-      </Button>
+      {/* While rows are held, the button that reads the list again says how many: it takes their place, as a
+          third button beside 既読 leaves 読み直す no room in a narrow list. */}
+      {held.length > 0 && !refreshing ? (
+        <Button variant="primary" onClick={() => void refreshByUser()} title={`新しい記事が${held.length}件あります。押すと一覧に入れます`}>
+          新着{held.length}件
+        </Button>
+      ) : (
+        <Button onClick={() => void refreshByUser()} disabled={refreshing}>
+          {refreshing ? "読み直し中…" : "読み直す"}
+        </Button>
+      )}
     </>
   );
   const listPane = isAnnotations ? (

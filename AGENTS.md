@@ -18,7 +18,7 @@
 | `PRODUCT.md`、`DESIGN.md` | 画面の前提と、配色・書体・間隔の値。色や大きさは先に `DESIGN.md` へ足し、`pnpm run tokens` でCSSに反映する |
 | `scripts/` | `make verify` が呼ぶ検査 |
 | `docs/` | 利用者向けの文書（英語）。APIとプロバイダーの設定 |
-| `examples/` | 設定ファイル、`config.yaml`、systemdの設定の例。特定の個人や地域に依存しない内容にする |
+| `examples/` | 設定ファイル、`config.yaml`、systemdとlaunchdの設定の例。特定の個人や地域に依存しない内容にする |
 
 ## ブランチモデル
 

@@ -18,6 +18,17 @@ const REFUSAL: Record<Exclude<DigestRequestResult["status"], "queued">, string> 
   empty: "期間内に記事がないため、作りませんでした。",
 };
 
+/**
+ * The digest the page shows when the path names none, and the path it was taken for. `following` is set while a
+ * digest asked for on the page is being made; `building` is whether one was being made at the last look.
+ */
+interface Pin {
+  named: number | null;
+  id: number | null;
+  following: boolean;
+  building: boolean;
+}
+
 /** The id in the path, or null when the path names none. */
 function idOf(param: string | undefined): number | null {
   return param && /^\d+$/.test(param) ? Number(param) : null;
@@ -106,8 +117,12 @@ function NoDigest() {
   );
 }
 
-/** The button that asks for a digest now, and what came of asking. */
-function BuildNow({ building }: { building: boolean }) {
+/**
+ * The button that asks for a digest now, and what came of asking. `onAsked` is called once the server makes the
+ * digest asked for, or one already under way, which the page then shows when it is done. `fresh` is a digest made
+ * since the one shown, which is linked to rather than shown in its place.
+ */
+function BuildNow({ building, following, fresh, onAsked }: { building: boolean; following: boolean; fresh: number | null; onAsked: () => void }) {
   const { api } = useApp();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -126,13 +141,16 @@ function BuildNow({ building }: { building: boolean }) {
     try {
       const result = await api.requestDigest();
       if (result.status === "queued") {
-        // The new digest is the latest one, which the page shows when no digest is named.
+        // The new digest will be the latest one, which the page shows when no digest is named.
+        onAsked();
         void navigate("/digests");
       } else {
         setMessage(REFUSAL[result.status]);
       }
     } catch (error) {
-      setMessage(error instanceof ApiError && error.kind === "conflict" ? "すでに作っています。できあがると表示されます。" : "作り始められませんでした。もう一度試してください。");
+      const conflict = error instanceof ApiError && error.kind === "conflict";
+      if (conflict) onAsked();
+      setMessage(conflict ? "すでに作っています。できあがると表示されます。" : "作り始められませんでした。もう一度試してください。");
     }
     await client.invalidateQueries({ queryKey: ["digests"] });
     setAsking(false);
@@ -144,7 +162,14 @@ function BuildNow({ building }: { building: boolean }) {
         いま作る
       </Button>
       <p role="status" className="type-body-md">
-        {message ?? (building ? "作っています。できあがると表示されます。" : null)}
+        {message ??
+          (building ? (
+            following ? "作っています。できあがると表示されます。" : "作っています。"
+          ) : fresh !== null ? (
+            <Link to={`/digests/${fresh}`} className="tap text-primary underline underline-offset-4">
+              新しいダイジェストがあります
+            </Link>
+          ) : null)}
       </p>
     </div>
   );
@@ -157,7 +182,24 @@ export function DigestPage() {
   const named = idOf(useParams().digestId);
   const digests = useDigests();
   const items = digests.data?.items ?? [];
-  const selected = named ?? items[0]?.id ?? null;
+  const latest = items[0]?.id ?? null;
+  const building = digests.data?.building ?? false;
+  // Without a digest in the path, the page shows the latest one there was when it was opened: one made later,
+  // on schedule, does not take the place of the one being read. One asked for on this page does, when it is done.
+  const [pin, setPin] = useState<Pin>({ named, id: latest, following: false, building });
+  let pinned = pin;
+  if (pin.named !== named) {
+    pinned = { ...pin, named, id: named === null ? latest : pin.id };
+  } else if (pinned.id === null && latest !== null) {
+    pinned = { ...pinned, id: latest };
+  } else if (pinned.following && latest !== null && latest !== pinned.id) {
+    pinned = { ...pinned, id: latest, following: false };
+  }
+  // Asked for and not made, the next digest made is not one asked for.
+  if (pinned.building !== building) pinned = { ...pinned, building, following: building && pinned.following };
+  if (pinned !== pin) setPin(pinned);
+  const selected = named ?? pinned.id;
+  const fresh = named === null && latest !== null && latest !== selected ? latest : null;
   const digest = useDigest(selected);
   const notFound = digest.error instanceof ApiError && digest.error.kind === "not_found";
   // Back from a source article, the digest and the list are where they were left. They are ready to be put
@@ -182,7 +224,12 @@ export function DigestPage() {
     <div className="flex h-full flex-col bg-surface">
       <header className="flex flex-wrap items-center gap-x-xl gap-y-sm border-b border-outline px-lg py-md md:px-2xl">
         <h1 className="type-headline-md">ダイジェスト</h1>
-        <BuildNow building={digests.data?.building ?? false} />
+        <BuildNow
+          building={building}
+          following={pinned.following}
+          fresh={fresh}
+          onAsked={() => setPin((current) => ({ ...current, following: true }))}
+        />
       </header>
       {digests.isError ? <ErrorNotice error={digests.error} onRetry={() => void digests.refetch()} /> : null}
       {digests.isPending && !digests.isError ? <Loading /> : null}

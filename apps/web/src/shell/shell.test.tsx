@@ -765,21 +765,27 @@ describe("refreshing", () => {
     vi.useRealTimers();
   });
 
-  it("picks up a new article and the new count after a minute, without moving the article being read", async () => {
+  it("picks up a new article and the new count after a minute, without moving the article being read or the rows", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const server = makeServer();
     const category = server.category();
     const reading = server.article(category.id, { title: "Being read" });
-    renderApp({ server, route: `/unread/${reading}` });
+    const { user } = renderApp({ server, route: `/unread/${reading}` });
     await screen.findByRole("heading", { level: 2, name: "Being read" });
 
     server.clock.advance(30_000);
     server.article(category.id, { title: "Arrived later" });
     await vi.advanceTimersByTimeAsync(61_000);
 
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: /^未読/ })).toHaveTextContent("1"));
+    const notice = await within(list()).findByRole("button", { name: "新着1件" });
+    expect(within(list()).queryByRole("link", { name: /Arrived later/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Being read" })).toBeInTheDocument();
+
+    await user.click(notice);
+
     expect(await within(list()).findByRole("link", { name: /Arrived later/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Being read" })).toBeInTheDocument();
-    await waitFor(() => expect(within(nav()).getByRole("link", { name: /^未読/ })).toHaveTextContent("1"));
   });
 
   it("refreshes at once when the refresh button is pressed", async () => {
@@ -951,7 +957,7 @@ describe("fetching every feed from the list of entries", () => {
     vi.useRealTimers();
   });
 
-  it("fetches the feeds, says so, and shows the new counts and articles without waiting for the minute", async () => {
+  it("fetches the feeds, says so, and shows the new counts and how many articles arrived without waiting for the minute", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const server = makeServer();
     server.site.set("https://blog.example.org/feed.xml", rss("Blog", ["First post", "Second post"]));
@@ -966,6 +972,8 @@ describe("fetching every feed from the list of entries", () => {
 
     expect(await screen.findByText("すべての購読フィードを取得しました")).toBeInTheDocument();
     await waitFor(() => expect(within(nav()).getByRole("link", { name: /^未読/ })).toHaveTextContent("2"));
+    // The rows wait in the list for the user, as those of the refresh every minute do.
+    await user.click(await within(list()).findByRole("button", { name: "新着2件" }));
     expect(await within(list()).findByRole("link", { name: /First post/ })).toBeInTheDocument();
     expect(all).toHaveTextContent("いま取得");
     expect(all).toBeEnabled();

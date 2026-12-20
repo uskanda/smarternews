@@ -281,9 +281,9 @@ translation:
 
 ## 常駐させる
 
-[examples/smarternews.service](examples/smarternews.service) はsystemdのユーザー単位のサービスの雛形である。導入のコマンドは先頭のコメントにある。
+[examples/smarternews.service](examples/smarternews.service) はsystemdのユーザー単位のサービスの雛形である。macOSでは、launchdの雛形の [examples/io.github.uskanda.smarternews.plist](examples/io.github.uskanda.smarternews.plist) を使う。導入のコマンドは、どちらも先頭のコメントにある。
 
-この雛形は、Nodeを `--max-old-space-size=256 --max-semi-space-size=4` の指定で起動する。
+どちらの雛形も、Nodeを `--max-old-space-size=256 --max-semi-space-size=4` の指定で起動する。
 この2つの値は、JavaScriptが使うメモリの上限を決める。
 指定がないと、Nodeはマシンのメモリの量から上限を決める。メモリの多いマシンでは、使い終えた数百MBをサーバーが持ったままになる。
 指定があれば、待機中のサーバーは140MB前後で動く。受け付ける最大の2MBのページから本文を取り出す間も、500MB以下に収まる。メモリが1GBのVPSでも動かせる。
