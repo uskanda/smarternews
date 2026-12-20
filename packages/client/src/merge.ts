@@ -43,3 +43,31 @@ export function mergeKept(fetched: ArticleSummary[], kept: ArticleSummary[], key
   const newestFirst = (a: ArticleSummary, b: ArticleSummary) => by(b).localeCompare(by(a)) || b.id - a.id;
   return [...byId.values()].sort(sort === "oldest" ? (a, b) => newestFirst(b, a) : newestFirst);
 }
+
+/** The rows of a list to show, and the identifiers of the rows held back from it. */
+export interface HeldList {
+  shown: ArticleSummary[];
+  held: number[];
+}
+
+/**
+ * Keeps the rows shown where they are when the list is fetched again. `base` holds the rows the user has seen
+ * in the list. A row that is not among them and comes above the last of them in the list fetched is held back:
+ * shown, it would push the rows below it down, under the pointer or the key about to open one. A row below the
+ * last of them is what the next page brings, and shows at once. When none of them is in the list fetched, every
+ * row in it is held back. A row shown before that the list no longer returns leaves it, as it did. The article
+ * `open` is the one being read: its row is never held, as it moves nothing the user is about to open.
+ */
+export function holdArrivals(fetched: ArticleSummary[], base: ReadonlySet<number>, open: number | null = null): HeldList {
+  let last = -1;
+  fetched.forEach((item, index) => {
+    if (base.has(item.id)) last = index;
+  });
+  const held: number[] = [];
+  const shown = fetched.filter((item, index) => {
+    if (base.has(item.id) || item.id === open || (last !== -1 && index > last)) return true;
+    held.push(item.id);
+    return false;
+  });
+  return { shown: held.length === 0 ? fetched : shown, held };
+}

@@ -19,6 +19,7 @@ providers:
   #   adapter: anthropic
   #   model: claude-sonnet-5-5         # the full model ID; the aliases of the claude command do not work
   #   apiKeyEnv: ANTHROPIC_API_KEY     # name of an environment variable; the key never goes in this file
+  #   baseUrl: http://127.0.0.1:8080/anthropic  # optional: a gateway that serves the Messages API; left out, Anthropic's own
   #   effort: medium                   # low | medium | high; left out, the model's own default
   #   maxWebSearches: 5                # web searches (and page fetches) one call of the search task may make
   #   pricing:                         # US dollars per million tokens and per search; replaces the shipped prices

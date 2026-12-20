@@ -836,6 +836,7 @@ describe("the state of a feed's fetches above its list", () => {
 
     expect(await screen.findByText("新しい記事を1件取得しました")).toBeInTheDocument();
     await waitFor(() => expect(banner()).not.toBeInTheDocument());
+    await user.click(await within(list()).findByRole("button", { name: "新着1件" }));
     expect(await within(list()).findByText("Back")).toBeInTheDocument();
   });
 

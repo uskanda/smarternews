@@ -42,6 +42,8 @@ export type PricingConfig = z.infer<typeof pricingSchema>;
 const anthropicSchema = z.strictObject({
   adapter: z.literal("anthropic"),
   model: z.string().min(1),
+  /** Where the Messages API is reached, such as a gateway in front of Anthropic. Left out, Anthropic's own address. */
+  baseUrl: z.url({ protocol: /^https?$/ }).optional(),
   /** Name of the environment variable that holds the key. The key itself never goes into the file. */
   apiKeyEnv: z.string().min(1).default("ANTHROPIC_API_KEY"),
   /** How much the model thinks. Left out, the model's own default applies. */
