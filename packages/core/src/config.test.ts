@@ -339,6 +339,12 @@ providers:
     });
   });
 
+  it("takes the address of a gateway in front of the API, and refuses one that is not http or https", () => {
+    const config = parseConfig("providers:\n  a: { adapter: anthropic, model: m, baseUrl: \"http://127.0.0.1:8080/anthropic\" }\n");
+    expect(config.providers.a).toMatchObject({ adapter: "anthropic", baseUrl: "http://127.0.0.1:8080/anthropic" });
+    expect(() => parseConfig("providers:\n  a: { adapter: anthropic, model: m, baseUrl: \"ftp://127.0.0.1/\" }\n")).toThrow(/providers\.a\.baseUrl/);
+  });
+
   it("refuses an effort it does not know, a key written into the file and a negative price", () => {
     expect(() => parseConfig("providers:\n  a: { adapter: anthropic, model: m, effort: max }\n")).toThrow(/providers\.a\.effort/);
     expect(() => parseConfig("providers:\n  a: { adapter: anthropic, model: m, apiKey: secret-value }\n")).toThrow(ConfigError);

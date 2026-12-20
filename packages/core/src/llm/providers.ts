@@ -39,7 +39,14 @@ export function buildProviders(config: Config, env: Record<string, string | unde
         adapterKind: entry.adapter,
         model: entry.model,
         pricing,
-        adapter: createAnthropicAdapter({ apiKey, model: entry.model, effort: entry.effort, maxWebSearches: entry.maxWebSearches, pricing }),
+        adapter: createAnthropicAdapter({
+          apiKey,
+          baseUrl: entry.baseUrl,
+          model: entry.model,
+          effort: entry.effort,
+          maxWebSearches: entry.maxWebSearches,
+          pricing,
+        }),
       });
       continue;
     }
