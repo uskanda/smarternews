@@ -9,8 +9,8 @@ import type { Database } from "../db/database.ts";
 import { getSettings } from "../db/settings.ts";
 import type { Fetcher } from "../fetch/http.ts";
 import { PageFetcher, type PageResult } from "../fetch/pages.ts";
-import { extractArticle } from "../sources/extract.ts";
-import { convertContent, MAX_CONTENT_CHARS } from "./content.ts";
+import { extractContentOffThread } from "../sources/extract-thread.ts";
+import { MAX_CONTENT_CHARS } from "./content.ts";
 
 export interface FullContentDeps {
   db: Database;
@@ -31,16 +31,15 @@ function failure(reason: FullContentErrorReason, detail: string | null = null): 
  * The body of a fetched page rewritten as Markdown, or `no-content`. With a content selector, the first element
  * it matches is the body; a page where it matches nothing with text is read by Readability (`matched` false).
  */
-export function takeContent(
+export async function takeContent(
   db: Database,
   page: { html: string; url: string },
   contentSelector: string | null,
-): { markdown: string; text: string; matched: boolean } | FullContentError {
-  const extracted = extractArticle(page.html, page.url, MAX_CONTENT_CHARS, contentSelector);
-  if (extracted.html.length === 0) return failure("no-content");
-  // The same rules as the delivered content: what another site wrote is never kept as HTML.
-  const converted = convertContent(extracted.html, page.url, getSettings(db).outputLanguage, { embeds: true });
-  if (converted.text.length === 0) return failure("no-content");
+): Promise<{ markdown: string; text: string; matched: boolean } | FullContentError> {
+  // The same rules as the delivered content: what another site wrote is never kept as HTML. Both steps run off
+  // the thread that answers the reader.
+  const { extracted, converted } = await extractContentOffThread(page.html, page.url, MAX_CONTENT_CHARS, contentSelector, getSettings(db).outputLanguage);
+  if (converted === null || converted.text.length === 0) return failure("no-content");
   return { ...converted, matched: extracted.matched };
 }
 
@@ -68,7 +67,7 @@ async function contentOf(
   if (article.url === null) return failure("no-url");
   const page = await pages.fetchPage(article.url);
   if (!page.ok) return pageFailure(page);
-  const converted = takeContent(deps.db, page, article.contentSelector);
+  const converted = await takeContent(deps.db, page, article.contentSelector);
   if ("reason" in converted) return converted;
   const taken = chars(converted.text);
   const delivered = chars(article.contentText);

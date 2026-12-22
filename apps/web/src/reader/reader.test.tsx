@@ -1336,6 +1336,47 @@ describe("read state", () => {
     await waitFor(() => expect(within(nav()).getByRole("link", { name: /^未読/ })).toHaveTextContent("1"));
   });
 
+  it("lowers the counts itself for each article read, and asks the server for them once the reading pauses", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const server = makeServer();
+    const category = server.category("Security");
+    const ids = articles(server, category.id, [{ title: "First" }, { title: "Second" }, { title: "Third" }]);
+    const { user, requests } = renderApp({ server, advanceTimers: (ms) => void vi.advanceTimersByTime(ms) });
+    const counted = () => requests.filter((request) => request === "GET /api/v1/counts").length;
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: /^未読/ })).toHaveTextContent("3"));
+    const before = counted();
+
+    await user.click(await screen.findByRole("link", { name: /First/ }));
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: /^未読/ })).toHaveTextContent("2"));
+    await user.click(screen.getByRole("link", { name: /Second/ }));
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: /^未読/ })).toHaveTextContent("1"));
+    expect(within(nav()).getByRole("link", { name: /Security/ })).toHaveTextContent("1");
+    await waitFor(() => expect(getArticle(server.db, ids[1]!).isRead).toBe(true));
+    expect(counted()).toBe(before);
+
+    await vi.advanceTimersByTimeAsync(3500);
+    await waitFor(() => expect(counted()).toBe(before + 1));
+    expect(within(nav()).getByRole("link", { name: /^未読/ })).toHaveTextContent("1");
+  });
+
+  it("puts the counts back when the server could not store the read state", async () => {
+    const server = makeServer();
+    const category = server.category("Security");
+    articles(server, category.id, [{ title: "First" }, { title: "Second" }]);
+    const { user } = renderApp({ server });
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: /^未読/ })).toHaveTextContent("2"));
+    const original = server.app.request.bind(server.app);
+    server.app.request = ((input: string, init?: RequestInit) =>
+      init?.method === "PATCH" ? Promise.reject(new TypeError("fetch failed")) : original(input, init)) as typeof server.app.request;
+
+    await user.click(await screen.findByRole("link", { name: /First/ }));
+
+    expect(await screen.findByText(/既読にできませんでした/)).toBeInTheDocument();
+    expect(row(/First/)).toHaveAttribute("data-read", "false");
+    expect(within(nav()).getByRole("link", { name: /^未読/ })).toHaveTextContent("2");
+  });
+
   it("keeps an article that was just read in the unread list until the user moves on", async () => {
     const server = makeServer();
     const category = server.category();

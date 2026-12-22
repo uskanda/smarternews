@@ -38,7 +38,7 @@ import { candidateHost } from "../fetch/url.ts";
 import { PageFetcher } from "../fetch/pages.ts";
 import { LlmLimitError, type CallBudget, type TaskRunner } from "../llm/runner.ts";
 import { llmSearchedSince } from "../runs/llm-search-reduction.ts";
-import { extractArticle } from "../sources/extract.ts";
+import { extractArticleOffThread } from "../sources/extract-thread.ts";
 import { collectFeed } from "../sources/feed.ts";
 import { collectLlmSearch } from "../sources/llm-search.ts";
 import { searchNews, type NewsEngine, type NewsSearchResult } from "../sources/news-search.ts";
@@ -489,7 +489,7 @@ async function loadSources(ctx: Context, story: Story) {
     let text = "";
     if (candidate.fetchable) {
       const page = await ctx.pages.fetchPage(candidate.url);
-      if (page.ok) text = extractArticle(page.html, page.url).text;
+      if (page.ok) text = (await extractArticleOffThread(page.html, page.url)).text;
     }
     if (text.length > 0) {
       anyBody = true;
