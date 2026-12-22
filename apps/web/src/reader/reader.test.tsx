@@ -1911,6 +1911,34 @@ describe("misses", () => {
     expect(screen.getByRole("button", { name: "外れの印を付ける" })).toHaveAttribute("aria-pressed", "false");
   });
 
+  it("leads from the toast to the editor of the article's topic", async () => {
+    const server = makeServer();
+    const category = server.category();
+    const topic = createTopic(server.db, category.id, { text: "ransomware" }, server.clock);
+    const id = server.article(category.id, { title: "Off topic", topicIds: [topic.id] });
+    const { user, path } = renderApp({ server, route: `/all/${id}` });
+
+    await user.click(await screen.findByRole("button", { name: "外れの印を付ける" }));
+    const status = (await screen.findByText(/^外れの印を付け/, { selector: '[role="status"] > span' })).closest<HTMLElement>('[role="status"]')!;
+    expect(within(status).getByRole("button", { name: "取り消す" })).toBeInTheDocument();
+    await user.click(within(status).getByRole("button", { name: "トピックを見直す" }));
+
+    await waitFor(() => expect(path()).toBe(`/settings/categories/${category.id}`));
+    expect(await screen.findByLabelText("トピックの文章")).toHaveValue("ransomware");
+    expect(missed(server, id)).toBe(true);
+  });
+
+  it("offers no way to a topic for an article whose topics are gone", async () => {
+    const server = makeServer();
+    const id = server.article(server.category().id, { title: "Off topic", topicIds: [] });
+    const { user } = renderApp({ server, route: `/all/${id}` });
+
+    await user.click(await screen.findByRole("button", { name: "外れの印を付ける" }));
+
+    const status = (await screen.findByText(/^外れの印を付け/, { selector: '[role="status"] > span' })).closest<HTMLElement>('[role="status"]')!;
+    expect(within(status).queryByRole("button", { name: "トピックを見直す" })).not.toBeInTheDocument();
+  });
+
   it("takes only the mark away when pressed again, and leaves the article read", async () => {
     const server = makeServer();
     const id = server.article(server.category().id, { title: "Off topic" });

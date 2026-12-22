@@ -5,7 +5,7 @@ import { createTestDb, fakeClock, seedFeed, seedFeedArticle } from "../testing/d
 import { getArticle, insertArticle, setArticleFlags } from "./articles.ts";
 import { createCategory, deleteCategory } from "./categories.ts";
 import type { Database } from "./database.ts";
-import { listMisses, MISS_LIMIT, recentMissTitles } from "./misses.ts";
+import { listMisses, listTopicMisses, MISS_LIMIT, recentMissTitles } from "./misses.ts";
 import { applyInterpretation, createTopic, deleteTopic, getTopic, listTopics } from "./topics.ts";
 
 const NOW = "2026-03-01T12:00:00.000Z";
@@ -166,5 +166,33 @@ describe("the count of misses since the interpretation", () => {
       [topic.id, 1],
       [other.id, 0],
     ]);
+  });
+});
+
+describe("the misses of a topic", () => {
+  it("lists what the next interpretation reads, newest first, with what the criteria do not know yet", () => {
+    const { db, topic, other, article } = setup();
+    const before = article("Before");
+    miss(db, before, daysAgo(3));
+    applyInterpretation(db, topic.id, { queries: ["q"], criteria: "c", suggestedSources: { newsSearch: true, llmSearch: false } }, daysAgo(2));
+    const after = article("After");
+    miss(db, after, daysAgo(1));
+    miss(db, article("Too old"), daysAgo(91));
+    miss(db, article("Other topic", [other.id]), daysAgo(1));
+
+    expect(listTopicMisses(db, topic.id, NOW).items).toEqual([
+      { id: expect.any(Number), articleId: after, title: "After", markedAt: daysAgo(1), sinceInterpretation: true },
+      { id: expect.any(Number), articleId: before, title: "Before", markedAt: daysAgo(3), sinceInterpretation: false },
+    ]);
+  });
+
+  it("keeps a miss whose article was deleted, without the article, and refuses a topic that is not there", () => {
+    const { db, topic, article } = setup();
+    const id = article("Gone");
+    miss(db, id, daysAgo(1));
+    db.prepare("DELETE FROM articles WHERE id = ?").run(id);
+
+    expect(listTopicMisses(db, topic.id, NOW).items).toEqual([expect.objectContaining({ articleId: null, title: "Gone" })]);
+    expect(() => listTopicMisses(db, 9999, NOW)).toThrow(DomainError);
   });
 });
