@@ -219,6 +219,34 @@ describe("the digests page", () => {
     expect(screen.queryByText(/作っています/)).not.toBeInTheDocument();
   });
 
+  it("says when the latest digest could not be made and why, and no longer once one is made", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let down = true;
+    const server = makeServer("2026-03-01T06:00:00.000Z", {
+      digest: (request) => {
+        if (down) throw new Error("the provider answered with HTTP status 401");
+        return answer("Made after all")(request);
+      },
+    });
+    server.article(server.category("Security").id, { title: "Story" });
+    server.digests.buildNow();
+    await server.digests.idle();
+    const { user } = renderApp({ server, route: "/digests" });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "2026年3月1日 06:00 のダイジェストは作れませんでした（the provider answered with HTTP status 401）。「いま作る」でやり直せます。",
+    );
+
+    down = false;
+    server.clock.set("2026-03-01T06:10:00.000Z");
+    await user.click(screen.getByRole("button", { name: "いま作る" }));
+    await server.digests.idle();
+    await vi.advanceTimersByTimeAsync(5_500);
+
+    expect(await screen.findByText("Made after all")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
   it("says that the period holds no article", async () => {
     const server = makeServer("2026-03-01T06:00:00.000Z", { digest: answer("Never") });
     const { user } = renderApp({ server, route: "/digests" });

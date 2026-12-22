@@ -1730,6 +1730,18 @@ export const budgetStatusSchema = z.object({
 });
 export type BudgetStatus = z.infer<typeof budgetStatusSchema>;
 
+/** A provider whose latest calls, three or more, all ended without an answer. */
+export const providerFailingSchema = z.object({
+  /** How many calls in a row ended without an answer. */
+  calls: z.number().int(),
+  /** When the first and the last of those calls were made. */
+  since: z.string(),
+  lastAt: z.string(),
+  /** What the last of them failed with, as the adapter said it, for example an HTTP status. */
+  message: z.string(),
+});
+export type ProviderFailing = z.infer<typeof providerFailingSchema>;
+
 export const providerStatusSchema = z.object({
   providers: z.array(
     z.object({
@@ -1739,6 +1751,8 @@ export const providerStatusSchema = z.object({
       webSearch: z.boolean(),
       /** True for a provider that costs money: its calls count towards the monthly budget. */
       billable: z.boolean(),
+      /** Set while the provider's latest calls all failed; null once it answers again. */
+      failing: providerFailingSchema.nullable(),
     }),
   ),
   tasks: z.record(taskNameSchema, z.string()),
@@ -1880,7 +1894,20 @@ export const digestListSchema = z.object({
   items: z.array(digestSummarySchema),
   /** True while a digest is being made. */
   building: z.boolean(),
+  /** The latest attempt that failed with no digest made since: when, and what it failed with. Null otherwise. */
+  lastFailure: z.object({ at: z.string(), message: z.string() }).nullable(),
 });
+
+/** What the health check answers. It needs no token, so it says that something is wrong and not what. */
+export const healthSchema = z.object({
+  status: z.literal("ok"),
+  version: z.string(),
+  /** When the last run that got through ended, over every category; null when none did yet. */
+  lastSuccessfulRunAt: z.string().nullable(),
+  /** "failing" while the latest calls of any provider all ended without an answer. */
+  providers: z.enum(["ok", "failing"]),
+});
+export type Health = z.infer<typeof healthSchema>;
 export type DigestList = z.infer<typeof digestListSchema>;
 
 /**

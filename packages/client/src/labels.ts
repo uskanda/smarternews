@@ -1,4 +1,4 @@
-import type { BudgetStatus, Run, StopLimit, TaskName, TermColor, Usage } from "@smarternews/core/api";
+import type { BudgetStatus, DigestList, ProviderStatus, Run, StopLimit, TaskName, TermColor, Usage } from "@smarternews/core/api";
 
 export const STATUS_LABEL: Record<Run["status"], string> = {
   queued: "待機中",
@@ -84,6 +84,33 @@ export function budgetWarningLabel(budget: Pick<BudgetStatus, "spentUsd" | "mont
   }
   if (!share.warn) return null;
   return `月の予算の${share.percent}%を使いました（${amounts}）。期間は${periodDayLabel(budget.periodEnd)}までです。`;
+}
+
+/** How much of what a provider failed with the screens show: an adapter can pass on a long answer. */
+const FAILURE_MESSAGE_MAX = 120;
+
+function shortFailure(message: string): string {
+  const line = message.replace(/\s+/g, " ").trim();
+  return line.length > FAILURE_MESSAGE_MAX ? `${line.slice(0, FAILURE_MESSAGE_MAX)}…` : line;
+}
+
+/**
+ * The warning the screens show while the latest calls of a provider all failed, or null while every provider
+ * answers. It names the providers and gives what the first of them failed with, as the adapter said it.
+ */
+export function providerFailureLabel(providers: ProviderStatus["providers"]): string | null {
+  const failing = providers.filter((provider) => provider.failing !== null);
+  if (failing.length === 0) return null;
+  const names = failing.map((provider) => `「${provider.name}」`).join("、");
+  const { calls, message } = failing[0]!.failing!;
+  const reason = shortFailure(message);
+  return `LLMのプロバイダー${names}の呼び出しが${calls}回続けて失敗しています${reason.length > 0 ? `（${reason}）` : ""}。応答が戻るまで、記事の生成、要約、ダイジェストは止まります。`;
+}
+
+/** What the screens say about the latest digest that could not be made. `at` is its time, already formatted. */
+export function digestFailureLabel(at: string, failure: NonNullable<DigestList["lastFailure"]>): string {
+  const reason = shortFailure(failure.message);
+  return `${at} のダイジェストは作れませんでした${reason.length > 0 ? `（${reason}）` : ""}。`;
 }
 
 /** What the budget period will have spent at its end at its average pace so far, against the monthly budget. */

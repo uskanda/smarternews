@@ -17,9 +17,21 @@ Send the API token as a bearer token:
 curl -s -H "Authorization: Bearer $TOKEN" "$API/api/v1/settings"
 ```
 
-A request without the right token gets status 401. Two operations need no token: `GET /api/v1/health`, which returns the status and the version of the server, and the image relay under `/api/v1/image-proxy/`, whose URLs carry a signature instead (see [Images](#images)).
+A request without the right token gets status 401. Two operations need no token: `GET /api/v1/health`, which returns the status and the version of the server with `lastSuccessfulRunAt` and `providers` (see [Health](#health)), and the image relay under `/api/v1/image-proxy/`, whose URLs carry a signature instead (see [Images](#images)).
 
 RSS feeds use a separate, read-only token in the query string. The API rejects that token, and the feeds reject the API token.
+
+## Health
+
+```bash
+curl -s "$API/api/v1/health"
+```
+
+```json
+{ "status": "ok", "version": "1.2.3", "lastSuccessfulRunAt": "2026-03-01T05:01:00.000Z", "providers": "ok" }
+```
+
+`lastSuccessfulRunAt` is when the last run that ended as `succeeded` or `partial` finished, over every category, or `null` when none did yet. `providers` is `failing` while the latest calls of any provider, three or more, all ended without an answer, and `ok` otherwise. A monitor can alert on `providers` and on a `lastSuccessfulRunAt` that grows old. The answer does not say which provider fails or why: `GET /api/v1/providers`, which needs the token, does.
 
 ## Errors
 
@@ -1010,6 +1022,8 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 curl -s -H "Authorization: Bearer $TOKEN" "$API/api/v1/digests?limit=1&kind=period"
 ```
 
+The list has `lastFailure`: `{ "at": "...", "message": "..." }` when the latest call of the `digest` task failed and no digest was made since, and `null` otherwise. A digest not made because of a limit or the budget is not a failure.
+
 A digest sums up the generated and feed articles of a period in one call of the `digest` task. The server makes one at the times of `digestSchedule` in the settings, and makes up at start-up for a time missed in the last six hours. A period runs from the end of the last digest of a period to the time the digest is started, at most 24 hours back.
 
 A digest of a list sums up the articles of a list the reader chose instead: the newest articles of the list, at most 200, which the server looks up itself as the list's screen does. The body of `POST` names the list in `target`: `{"type":"mention","name":"..."}` for the articles of a name, `{"type":"search","q":"...","category":1,"feed":2,"unread":true}` for a search, whose `category`, `feed` and `unread` are optional, and `{"type":"starred"}` for the starred articles. Its trigger is `list`, its period runs from its oldest article to its newest, and it is left out when the period of the next digest of a period is worked out. It counts towards `digestsPerDay` like any other digest.
@@ -1027,6 +1041,8 @@ curl -s -H "Authorization: Bearer $TOKEN" "$API/api/v1/providers"
 ```
 
 `GET /api/v1/providers` returns the configured providers (`name`, `adapter`, `model`, `webSearch`, `billable`) and the provider assigned to each task. It also returns the model calls made today for runs and proposals of selectors (`llmCallsToday`), the summaries made today (`summariesToday`), the calls made today for digests (`digestsToday`) and the limits (`llmCallsPerRun`, `llmCallsPerDay`, `summariesPerDay`, `selectorProposalsPerDay`, `digestsPerDay`). It returns no credentials. Providers are changed in `config.yaml`, not through the API.
+
+Each provider has `failing`, which is `null` while it answers. Once its latest calls, three or more, all ended without an answer, `failing` holds how many (`calls`), when the first and the last of them were made (`since`, `lastAt`) and what the last failed with (`message`, for example `the provider answered with HTTP status 401`). An answer that does not fit the schema of the task counts as an answer. `failing` lasts until the provider answers a call again; the screens show it above every page.
 
 A provider is `billable` when calling it costs money: today that means the `anthropic` adapter. The server works out the cost of each call from the token counts the API reports and the unit prices of the model. `budget` gives what the current budget period has spent:
 

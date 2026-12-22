@@ -232,9 +232,26 @@ describe("providers", () => {
     const s = testServer();
     const body = await (await s.get("/api/v1/providers")).json();
     expect(Object.keys(body.tasks).sort()).toEqual(["cluster", "digest", "interpret", "judge", "proposeSelectors", "proposeTopicRewrite", "search", "summarize", "translate", "write"]);
-    expect(body.providers[0]).toEqual({ name: "interpret", adapter: "fake", model: "fake", webSearch: true, billable: false });
+    expect(body.providers[0]).toEqual({ name: "interpret", adapter: "fake", model: "fake", webSearch: true, billable: false, failing: null });
     expect(body).toMatchObject({ llmCallsToday: 0, summariesToday: 0, limits: { llmCallsPerRun: 40, llmCallsPerDay: 300, summariesPerDay: 100 } });
     expect(JSON.stringify(body)).not.toMatch(/key|token|secret/i);
+  });
+
+  it("says which provider is failing, since when and with what, once three calls in a row got no answer", async () => {
+    const s = testServer("2026-03-01T12:00:00.000Z");
+    const call = s.db.prepare("INSERT INTO llm_calls (task, provider, duration_ms, ok, error, created_at) VALUES ('judge', 'judge', 1, 0, ?, ?)");
+    for (const minute of ["01", "02", "03"]) call.run("the provider answered with HTTP status 401", `2026-03-01T11:${minute}:00.000Z`);
+
+    const body = await (await s.get("/api/v1/providers")).json();
+
+    const byName = new Map(body.providers.map((provider: { name: string; failing: unknown }) => [provider.name, provider.failing]));
+    expect(byName.get("judge")).toEqual({
+      calls: 3,
+      since: "2026-03-01T11:01:00.000Z",
+      lastAt: "2026-03-01T11:03:00.000Z",
+      message: "the provider answered with HTTP status 401",
+    });
+    expect(byName.get("write")).toBeNull();
   });
 
   it("shows the budget period, what it used by task and by provider, and the calls of unknown cost", async () => {

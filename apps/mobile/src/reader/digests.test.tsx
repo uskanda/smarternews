@@ -103,4 +103,46 @@ describe("the digests screen", () => {
 
     expect(await screen.findByText("ダイジェストはまだありません。")).toBeOnTheScreen();
   });
+
+  it("says when the latest digest could not be made and why", async () => {
+    const { server } = await twoDigests();
+    await server.advance(HOUR);
+    await server.sql(
+      "INSERT INTO llm_calls (task, provider, duration_ms, ok, error, created_at) VALUES ('digest', 'digest', 1, 0, 'the provider answered with HTTP status 401', ?)",
+      server.now().toISOString(),
+    );
+    await renderApp({ server, url: "/digests" });
+
+    expect(await screen.findByTestId("digest-failure")).toHaveTextContent(
+      "2026年3月1日 20:00 のダイジェストは作れませんでした（the provider answered with HTTP status 401）。Webの画面の「いま作る」でやり直せます。",
+    );
+  });
+});
+
+describe("the warning of a failing provider", () => {
+  async function failing(calls: number) {
+    const server = await makeServer("2026-03-01T12:00:00.000Z");
+    for (let minute = 1; minute <= calls; minute += 1) {
+      await server.sql(
+        "INSERT INTO llm_calls (task, provider, duration_ms, ok, error, created_at) VALUES ('judge', 'judge', 1, 0, 'the provider answered with HTTP status 401', ?)",
+        `2026-03-01T11:0${minute}:00.000Z`,
+      );
+    }
+    return server;
+  }
+
+  it("shows above the list once three calls in a row failed, with the reason", async () => {
+    await renderApp({ server: await failing(3) });
+
+    expect(await screen.findByTestId("provider-failure")).toHaveTextContent(
+      /^LLMのプロバイダー「judge」の呼び出しが3回続けて失敗しています（the provider answered with HTTP status 401）。/,
+    );
+  });
+
+  it("does not show while every provider answers", async () => {
+    const { server } = await twoDigests();
+    await renderApp({ server, url: "/digests" });
+    await screen.findByText("Evening overview.");
+    expect(screen.queryByTestId("provider-failure")).toBeNull();
+  });
 });

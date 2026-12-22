@@ -342,6 +342,12 @@ export function useRuns() {
   });
 }
 
+/** The providers and whether their calls fail. Fetched again every minute, so that a failure shows while the app is open. */
+export function useProviders() {
+  const { api } = useApp();
+  return useQuery({ queryKey: ["providers"], queryFn: () => api.providers(), refetchInterval: REFRESH_MS });
+}
+
 /** The digests, the latest first. Fetched again every minute, so that one made while the screen is open shows. */
 export function useDigests() {
   const { api } = useApp();

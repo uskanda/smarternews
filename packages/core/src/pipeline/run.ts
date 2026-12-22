@@ -28,7 +28,7 @@ import { blockedHosts } from "../db/sites.ts";
 import { transaction, type Database } from "../db/database.ts";
 import { replaceMentions } from "../db/mentions.ts";
 import { recentMissTitles } from "../db/misses.ts";
-import { finishRun, getRun, startRun } from "../db/runs.ts";
+import { finishRun, getRun, lastGoodRunBeforeFailure, startRun } from "../db/runs.ts";
 import { recordSearchAttempt, type SearchAttempt } from "../db/search-attempts.ts";
 import { getSettings } from "../db/settings.ts";
 import { deliveredText, listTopicSourceArticles, recordSummarizedIn } from "../db/topic-sources.ts";
@@ -37,6 +37,7 @@ import type { Fetcher } from "../fetch/http.ts";
 import { candidateHost } from "../fetch/url.ts";
 import { PageFetcher } from "../fetch/pages.ts";
 import { LlmLimitError, type CallBudget, type TaskRunner } from "../llm/runner.ts";
+import type { TaskIo } from "../llm/tasks.ts";
 import { llmSearchedSince } from "../runs/llm-search-reduction.ts";
 import { extractArticle } from "../sources/extract.ts";
 import { collectFeed } from "../sources/feed.ts";
@@ -71,6 +72,8 @@ const STARRED_LOOKBACK_MS = 90 * 24 * HOUR;
 const STARRED_STORIES_LIMIT = 20;
 /** Event announcements appear long before the event, so news search looks this far back for them. */
 const EVENT_SEARCH_HOURS = 30 * 24;
+/** How far back a news run reaches at most when it makes up for the runs that failed before it. */
+export const CATCH_UP_MAX_HOURS = 7 * 24;
 
 interface Context extends PipelineDeps {
   run: Run;
@@ -82,6 +85,29 @@ interface Context extends PipelineDeps {
   failures: RunFailure[];
   stats: { collected: number; rejected: number; created: number; updated: number };
   sources: { attempted: number; failed: number };
+  /** The tasks the run asked a model for, the search apart: how often each was asked, and how often it answered. */
+  tasks: Map<PipelineTask, { attempted: number; succeeded: number }>;
+}
+
+type PipelineTask = "interpret" | "judge" | "cluster" | "write";
+
+/**
+ * Asks a model for one task of the run and counts whether it answered. A task refused because an allowance ran
+ * out was not asked, so it is not counted.
+ */
+async function ask<N extends PipelineTask>(ctx: Context, name: N, input: TaskIo[N]["input"]): Promise<TaskIo[N]["output"]> {
+  const tally = ctx.tasks.get(name) ?? { attempted: 0, succeeded: 0 };
+  ctx.tasks.set(name, tally);
+  let output;
+  try {
+    output = await ctx.runner.run(name, input, ctx.budget);
+  } catch (error) {
+    if (!(error instanceof LlmLimitError)) tally.attempted += 1;
+    throw error;
+  }
+  tally.attempted += 1;
+  tally.succeeded += 1;
+  return output;
 }
 
 /** What one source brought back. A source other than news search has no redirect links to count. */
@@ -117,16 +143,12 @@ async function interpretTopics(ctx: Context): Promise<Topic[]> {
     try {
       // The reader's recent misses go into the interpretation that happens anyway; a miss never asks for one.
       const now = ctx.now.toISOString();
-      const output = await ctx.runner.run(
-        "interpret",
-        {
-          topicText: topic.text,
-          kind: ctx.category.kind,
-          search: topic.search ?? ctx.settings.search,
-          misses: recentMissTitles(ctx.db, topic.id, now),
-        },
-        ctx.budget,
-      );
+      const output = await ask(ctx, "interpret", {
+        topicText: topic.text,
+        kind: ctx.category.kind,
+        search: topic.search ?? ctx.settings.search,
+        misses: recentMissTitles(ctx.db, topic.id, now),
+      });
       ready.push(applyInterpretation(ctx.db, topic.id, output, now));
     } catch (error) {
       fail(ctx, "interpret", topic.text, error);
@@ -139,7 +161,7 @@ async function interpretTopics(ctx: Context): Promise<Topic[]> {
 
 async function collect(ctx: Context, topics: Topic[]): Promise<Found[]> {
   const isNews = ctx.category.kind === "news";
-  const windowHours = ctx.category.windowHours ?? 24;
+  const windowHours = isNews ? catchUpHours(ctx, ctx.category.windowHours ?? 24) : 24;
   const window: CollectWindow = isNews
     ? { since: new Date(ctx.now.getTime() - windowHours * HOUR), hours: windowHours }
     : { since: null, hours: EVENT_SEARCH_HOURS };
@@ -214,7 +236,7 @@ async function collect(ctx: Context, topics: Topic[]): Promise<Found[]> {
             topicText: topic.text,
             criteria: topic.criteria,
             kind: ctx.category.kind,
-            windowHours: ctx.category.windowHours,
+            windowHours: isNews ? windowHours : ctx.category.windowHours,
             windowDays: ctx.category.windowDays,
             now: ctx.now,
             since: window.since,
@@ -245,6 +267,18 @@ async function collect(ctx: Context, topics: Topic[]): Promise<Found[]> {
     else store(ctx, entry, "rejected", reasonText("no-date", ctx.settings.outputLanguage), null, "no-date");
   }
   return dated;
+}
+
+/**
+ * How many hours back a news run collects. A run that follows runs that failed or stopped at a limit reaches back
+ * to the start of the last run that got through, so that what was published in between is not lost; at most
+ * `CATCH_UP_MAX_HOURS`, and never less than the category's own window.
+ */
+function catchUpHours(ctx: Context, windowHours: number): number {
+  const since = lastGoodRunBeforeFailure(ctx.db, ctx.category.id, ctx.run.id);
+  if (since === null) return windowHours;
+  const missed = Math.ceil((ctx.now.getTime() - new Date(since).getTime()) / HOUR);
+  return Math.max(windowHours, Math.min(missed, CATCH_UP_MAX_HOURS));
 }
 
 /** The site of a candidate, as it is stored and blocked. */
@@ -327,9 +361,7 @@ async function judge(ctx: Context, fresh: Found[], topics: Topic[]): Promise<voi
     const batch = fresh.slice(offset, offset + size);
     const topicIds = new Set(batch.flatMap((entry) => [...entry.topicIds]));
     try {
-      const output = await ctx.runner.run(
-        "judge",
-        {
+      const output = await ask(ctx, "judge", {
           kind: ctx.category.kind,
           outputLanguage: ctx.settings.outputLanguage,
           readerInfo: ctx.settings.readerInfo,
@@ -344,9 +376,7 @@ async function judge(ctx: Context, fresh: Found[], topics: Topic[]): Promise<voi
             publishedAt: entry.candidate.publishedAt?.toISOString() ?? null,
             topicIds: [...entry.topicIds],
           })),
-        },
-        ctx.budget,
-      );
+        });
       transaction(ctx.db, () => {
         for (const judgment of output.judgments) {
           const entry = fresh[judgment.id - 1]!;
@@ -391,15 +421,11 @@ async function groupStories(ctx: Context, pending: PendingCandidate[]): Promise<
     groups = [{ candidateIds: [pending[0]!.id], existingArticleId: null }];
   } else {
     try {
-      const output = await ctx.runner.run(
-        "cluster",
-        {
+      const output = await ask(ctx, "cluster", {
           kind: ctx.category.kind,
           candidates: pending.map(({ id, title, snippet, siteName, publishedAt }) => ({ id, title, snippet, siteName, publishedAt })),
           existingArticles: existing.map(({ id, title, summary }) => ({ id, title, summary })),
-        },
-        ctx.budget,
-      );
+        });
       groups = output.groups;
     } catch (error) {
       fail(ctx, "cluster", null, error);
@@ -540,9 +566,7 @@ async function writeStories(ctx: Context): Promise<void> {
     const existingArticle = story.mode === "update" && story.existing ? story.existing : null;
     let output;
     try {
-      output = await ctx.runner.run(
-        "write",
-        {
+      output = await ask(ctx, "write", {
           kind: ctx.category.kind,
           outputLanguage: ctx.settings.outputLanguage,
           readerInfo: ctx.settings.readerInfo,
@@ -550,9 +574,7 @@ async function writeStories(ctx: Context): Promise<void> {
           timeZone: ctx.settings.timeZone,
           sources,
           existingArticle,
-        },
-        ctx.budget,
-      );
+        });
     } catch (error) {
       // The candidates stay pending, so the next run tries this story again.
       fail(ctx, "write", story.candidates[0]!.title, error);
@@ -647,6 +669,7 @@ export async function executeRun(deps: PipelineDeps, runId: number): Promise<Run
     failures: [],
     stats: { collected: 0, rejected: 0, created: 0, updated: 0 },
     sources: { attempted: 0, failed: 0 },
+    tasks: new Map(),
   };
 
   let stoppedBy: LlmLimitError["scope"] | null = null;
@@ -667,9 +690,13 @@ export async function executeRun(deps: PipelineDeps, runId: number): Promise<Run
 
   const nothingCameIn =
     ctx.sources.attempted > 0 && ctx.sources.failed === ctx.sources.attempted && ctx.stats.created + ctx.stats.updated === 0;
+  // A task that was asked for and never answered, with no article to show for the run: its provider is down, and
+  // what the run found could not be judged or written. With per-task providers, one of them is enough for that.
+  const noTaskAnswered =
+    [...ctx.tasks.values()].some((tally) => tally.attempted > 0 && tally.succeeded === 0) && ctx.stats.created + ctx.stats.updated === 0;
   const status = stoppedBy
     ? "stopped_by_limit"
-    : crashed || nothingCameIn
+    : crashed || nothingCameIn || noTaskAnswered
       ? "failed"
       : ctx.failures.length > 0
         ? "partial"
