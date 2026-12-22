@@ -1,4 +1,4 @@
-import { updateSettings } from "@smarternews/core";
+import { getArticle, updateSettings } from "@smarternews/core";
 import { materialLines, type FakeHandler } from "@smarternews/core/testing";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -334,5 +334,37 @@ describe("the digests page", () => {
 
     expect(await screen.findByText("このダイジェストはありません。")).toBeInTheDocument();
     expect(await within(await screen.findByRole("navigation", { name: "過去のダイジェスト" })).findAllByRole("link")).toHaveLength(2);
+  });
+});
+
+describe("marking the period of a digest as read on the digests page", () => {
+  const toastWith = async (text: string) => (await screen.findByText(text, { selector: '[role="status"] > span' })).closest<HTMLElement>('[role="status"]')!;
+
+  it("marks the unread articles of the period of the digest shown, and undoes it", async () => {
+    const { server, morning, evening, tool } = await twoDigests();
+    const { user } = renderApp({ server, route: "/digests" });
+    await within(await screen.findByRole("region", { name: "ダイジェスト" })).findByText("Evening summary");
+
+    await user.click(within(page()).getByRole("button", { name: "この期間の未読を既読にする" }));
+
+    const status = await toastWith("2件を既読にしました");
+    // The morning story belongs to the period of the digest before this one.
+    expect([morning, evening, tool].map((id) => getArticle(server.db, id).isRead)).toEqual([false, true, true]);
+
+    await user.click(within(status).getByRole("button", { name: "取り消す" }));
+    await waitFor(() => expect([evening, tool].map((id) => getArticle(server.db, id).isRead)).toEqual([false, false]));
+  });
+
+  it("is not offered for a digest made of a list", async () => {
+    const { server, script, morning } = await twoDigests();
+    server.db.prepare("UPDATE articles SET starred = 1 WHERE id = ?").run(morning);
+    server.clock.set("2026-03-01T20:00:00.000Z");
+    script.say("List summary");
+    expect(server.digests.buildFromList({ type: "starred" })).toBe("queued");
+    await server.digests.idle();
+    renderApp({ server, route: "/digests" });
+
+    await within(await screen.findByRole("region", { name: "ダイジェスト" })).findByText("List summary");
+    expect(within(page()).queryByRole("button", { name: "この期間の未読を既読にする" })).not.toBeInTheDocument();
   });
 });

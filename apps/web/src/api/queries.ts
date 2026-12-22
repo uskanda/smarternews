@@ -7,6 +7,9 @@ import type {
   ArticleSearchQuery,
   ArticleSummary,
   AttentionList,
+  Digest,
+  DigestList,
+  DigestSummary,
   Feed,
   Highlight,
   HighlightCreate,
@@ -144,11 +147,12 @@ export function useListViewChange(onFailed: () => void) {
     mutationFn: ({ key, patch }: { key: string; patch: ListViewUpdate }) => api.updateListView(key, patch),
     onMutate: ({ key, patch }) => {
       const before = client.getQueryData<ListViews>(["list-views"]);
-      client.setQueryData<ListViews>(["list-views"], { items: withViewChange(before?.items ?? [], key, patch) });
+      const defaultSort = before?.defaultSort ?? "newest";
+      client.setQueryData<ListViews>(["list-views"], { items: withViewChange(before?.items ?? [], key, patch, defaultSort), defaultSort });
       return { before };
     },
     onError: (_error, _variables, context) => {
-      client.setQueryData<ListViews>(["list-views"], context?.before ?? { items: [] });
+      client.setQueryData<ListViews>(["list-views"], context?.before ?? { items: [], defaultSort: "newest" });
       onFailed();
     },
   });
@@ -679,6 +683,47 @@ export function useDigests() {
     queryFn: () => api.digests({ limit: 200 }),
     refetchInterval: (query) => (query.state.data?.building ? DIGEST_BUILDING_MS : REFRESH_MS),
   });
+}
+
+/**
+ * The latest digest of a period, or null when there is none yet: what the list of unread articles shows above
+ * its rows, and what the mark beside the entry of digests is about. A digest made of a list is never it.
+ */
+export function useLatestDigest() {
+  const { api } = useApp();
+  return useQuery({
+    queryKey: ["digests", "latest"],
+    queryFn: async () => (await api.digests({ limit: 1, kind: "period" })).items[0] ?? null,
+    refetchInterval: REFRESH_MS,
+  });
+}
+
+/**
+ * Records that a digest is shown in full, for a digest without an open time. The time that comes back goes
+ * into the cached copies, so the same digest is not sent again. A failure is not shown: the next showing sends
+ * it again.
+ */
+export function useRecordDigestOpened() {
+  const { api } = useApp();
+  const client = useQueryClient();
+  const sending = useRef(new Set<number>());
+  return useCallback(
+    (digest: Pick<Digest, "id" | "openedAt">) => {
+      if (digest.openedAt !== null || sending.current.has(digest.id)) return;
+      sending.current.add(digest.id);
+      api.openDigest(digest.id).then(
+        ({ openedAt }) => {
+          client.setQueryData<Digest>(["digest", digest.id], (cached) => (cached ? { ...cached, openedAt } : cached));
+          client.setQueryData<DigestSummary | null>(["digests", "latest"], (cached) => (cached?.id === digest.id ? { ...cached, openedAt } : cached));
+          client.setQueryData<DigestList>(["digests"], (cached) =>
+            cached ? { ...cached, items: cached.items.map((item) => (item.id === digest.id ? { ...item, openedAt } : item)) } : cached,
+          );
+        },
+        () => sending.current.delete(digest.id),
+      );
+    },
+    [api, client],
+  );
 }
 
 /** One digest with its sections and the source articles that are still stored. */

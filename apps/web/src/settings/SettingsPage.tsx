@@ -4,6 +4,7 @@ import {
   SCHEDULE_MAX_TIMES,
   STALE_FEED_DAYS_MAX,
   type Category,
+  type DefaultSort,
   type ProviderStatus,
   type Settings,
   type TaskName,
@@ -19,11 +20,13 @@ import {
   checkText,
   checkTimes,
   checkWholeNumber,
+  DEFAULT_SORT_OPTIONS,
   fieldMessage,
   formatUsd,
   periodDayLabel,
   projectionLabel,
   settingsFileProblem,
+  SORT_LABELS,
   TASK_LABEL,
   THEME_CHOICES,
   THEME_LABEL,
@@ -219,6 +222,7 @@ function globalValues(settings: Settings): string {
     settings.search.language,
     settings.search.region,
     settings.digestSchedule,
+    settings.defaultSort,
     settings.advanceAfterMarkAll,
     settings.removeDuplicates,
     settings.staleFeedDays,
@@ -231,6 +235,8 @@ function GlobalSettings({ settings }: { settings: Settings }) {
   const toast = useToast();
   const [form, setForm] = useState(() => globalForm(settings));
   const [advance, setAdvance] = useState(settings.advanceAfterMarkAll);
+  const [defaultSort, setDefaultSort] = useState<DefaultSort>(settings.defaultSort);
+  const sortId = useId();
   const [removeDuplicates, setRemoveDuplicates] = useState(settings.removeDuplicates);
   const duplicatesHint = useId();
   const [staleDays, setStaleDays] = useState(String(settings.staleFeedDays));
@@ -244,6 +250,7 @@ function GlobalSettings({ settings }: { settings: Settings }) {
     setShown(globalValues(settings));
     setForm(globalForm(settings));
     setAdvance(settings.advanceAfterMarkAll);
+    setDefaultSort(settings.defaultSort);
     setRemoveDuplicates(settings.removeDuplicates);
     setStaleDays(String(settings.staleFeedDays));
     setProblems({});
@@ -266,6 +273,7 @@ function GlobalSettings({ settings }: { settings: Settings }) {
       form.region.trim() !== settings.search.region ||
       timesOf(form.digestSchedule).join(",") !== settings.digestSchedule.join(",") ||
       advance !== settings.advanceAfterMarkAll ||
+      defaultSort !== settings.defaultSort ||
       removeDuplicates !== settings.removeDuplicates ||
       staleDays.trim() !== String(settings.staleFeedDays),
   );
@@ -292,8 +300,11 @@ function GlobalSettings({ settings }: { settings: Settings }) {
         removeDuplicates,
         staleFeedDays: stale.value,
         digestSchedule: digestTimes.value,
+        defaultSort,
       });
       client.setQueryData(["settings"], saved);
+      // The lists that keep no order of their own follow the default order at once.
+      void client.invalidateQueries({ queryKey: ["list-views"] });
       // The server puts the times in order and drops the same time given twice. When that leaves the stored
       // values as they were, nothing above replaces the field, so it is put in that order here.
       setForm((shown) => ({ ...shown, digestSchedule: saved.digestSchedule.join(", ") }));
@@ -348,6 +359,27 @@ function GlobalSettings({ settings }: { settings: Settings }) {
             }
             hint="24時間表記の時刻を、コンマで区切って並べます。例は 07:00, 19:00。タイムゾーンの時刻で作ります。空にすると、時刻では作らず、ダイジェストの画面の「いま作る」でだけ作ります。"
           />
+        </div>
+        <div className="flex flex-col gap-xs sm:col-span-2">
+          <label htmlFor={sortId} className="type-label-md">
+            既定の並び順
+          </label>
+          <select
+            id={sortId}
+            value={defaultSort}
+            aria-describedby={`${sortId}-hint`}
+            onChange={(event) => setDefaultSort(event.target.value as DefaultSort)}
+            className="w-fit rounded-md border border-outline-strong bg-surface px-sm py-xs type-body-md text-on-surface"
+          >
+            {DEFAULT_SORT_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {SORT_LABELS[option]}
+              </option>
+            ))}
+          </select>
+          <p id={`${sortId}-hint`} className="type-label-sm text-on-surface-muted">
+            並び順を選んでいない一覧の並び順です。一覧のメニューでほかの並び順を選んだ一覧は、その並び順のままです。
+          </p>
         </div>
         <div className="sm:col-span-2">
           <Checkbox
@@ -494,7 +526,7 @@ function SettingsFile() {
         `カテゴリを${done.categoriesCreated}件作成、${done.categoriesUpdated}件更新。トピックを${done.topicsCreated}件作成、${done.topicsUpdated}件更新。` +
           `語のまとまりを${done.termGroupsCreated}件作成、語を${done.highlightTermsCreated}件追加。`,
       );
-      for (const key of ["categories", "topics", "settings", "counts", "feeds", "filters", "rules", "articles", "term-groups"]) void client.invalidateQueries({ queryKey: [key] });
+      for (const key of ["categories", "topics", "settings", "counts", "feeds", "filters", "rules", "articles", "term-groups", "list-views"]) void client.invalidateQueries({ queryKey: [key] });
     } catch (caught) {
       setError(caught);
     }

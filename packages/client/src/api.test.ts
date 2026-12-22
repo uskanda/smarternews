@@ -564,13 +564,14 @@ describe("term groups", () => {
 describe("list views", () => {
   it("are read, and one entry is changed, in the shared shape", async () => {
     const { api, seen } = setup();
-    expect(await api.listViews()).toEqual({ items: [] });
+    // A server without the setting of the default order: newest first, as every such server lists.
+    expect(await api.listViews()).toEqual({ items: [], defaultSort: "newest" });
     expect(seen.at(-1)!.url).toBe("/api/v1/list-views");
 
     expect(await api.updateListView("unread", { sort: "oldest" })).toEqual({ key: "unread", sort: "oldest", format: "standard" });
     expect(seen.at(-1)!.url).toBe("/api/v1/list-views/unread");
     expect(await api.updateListView("unread", { format: "compact" })).toEqual({ key: "unread", sort: "oldest", format: "compact" });
-    expect(await api.listViews()).toEqual({ items: [{ key: "unread", sort: "oldest", format: "compact" }] });
+    expect(await api.listViews()).toEqual({ items: [{ key: "unread", sort: "oldest", format: "compact" }], defaultSort: "newest" });
     await expect(api.updateListView("recently-read", { sort: "oldest" })).rejects.toMatchObject({ kind: "invalid" });
   });
 

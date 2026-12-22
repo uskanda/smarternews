@@ -1,13 +1,15 @@
 import type { Digest, DigestRequestResult, DigestSummary, DigestTrigger } from "@smarternews/core/api";
 import { ApiError, formatFull } from "@smarternews/client";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { useDigest, useDigests, useSettings, useTimeZone } from "../api/queries.ts";
+import { useDigest, useDigests, useRecordDigestOpened, useSettings, useTimeZone } from "../api/queries.ts";
 import { useApp } from "../app/context.ts";
 import { useLayout } from "../lib/layout.ts";
 import { useScrollMemory } from "../lib/scroll-memory.ts";
 import { Button, ErrorNotice, Loading } from "../ui/controls.tsx";
+import { DigestBody } from "./DigestBody.tsx";
+import { MarkPeriodRead } from "./MarkPeriodRead.tsx";
 
 const TRIGGER_LABEL: Record<DigestTrigger, string> = { schedule: "定時", "catch-up": "補完", manual: "手動", list: "一覧" };
 
@@ -59,7 +61,9 @@ function DigestList({ items, selected, timeZone }: { items: DigestSummary[]; sel
 }
 
 function DigestView({ digest, timeZone }: { digest: Digest; timeZone: string }) {
-  const titles = new Map(digest.articles.map((article) => [article.id, article.title]));
+  const recordOpened = useRecordDigestOpened();
+  // Shown in full, the digest is opened: the mark beside the entry of digests is for those never shown.
+  useEffect(() => recordOpened(digest), [digest, recordOpened]);
   return (
     <section aria-label="ダイジェスト" className="mx-auto flex w-full max-w-measure-article flex-col gap-xl">
       <header className="flex flex-col gap-xs">
@@ -71,33 +75,13 @@ function DigestView({ digest, timeZone }: { digest: Digest; timeZone: string }) 
           ・記事 {digest.articleCount}件
         </p>
       </header>
-      <p className="whitespace-pre-line type-body-lg">{digest.executiveSummary}</p>
-      {digest.sections.map((section) => (
-        <section key={section.categoryId} aria-label={section.categoryName} className="flex flex-col gap-sm">
-          <h3 className="type-headline-md">{section.categoryName}</h3>
-          <ul className="flex list-disc flex-col gap-md pl-lg type-body-md">
-            {section.lines.map((line, index) => {
-              const sources = line.articleIds.filter((id) => titles.has(id));
-              return (
-                <li key={index}>
-                  <p>{line.text}</p>
-                  {sources.length > 0 ? (
-                    <ul aria-label="根拠の記事" className="flex flex-col gap-xs pt-xs type-label-sm">
-                      {sources.map((id) => (
-                        <li key={id}>
-                          <Link to={`/all/${id}`} className="tap text-primary underline underline-offset-4">
-                            {titles.get(id)}
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
+      {/* A digest of a list has no period of its own: its list is marked read where it is shown. */}
+      {digest.target === null ? (
+        <div>
+          <MarkPeriodRead digestId={digest.id} />
+        </div>
+      ) : null}
+      <DigestBody digest={digest} to={(id) => `/all/${id}`} />
     </section>
   );
 }

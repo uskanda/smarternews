@@ -72,6 +72,7 @@ import { countNewArticles } from "./count-new.ts";
 import { CategorySettingsLink, EventList } from "./EventList.tsx";
 import { FeedOptionsDialog } from "./FeedOptionsDialog.tsx";
 import { FeedStatusBanner } from "./FeedStatusBanner.tsx";
+import { LatestDigest } from "./LatestDigest.tsx";
 import { MarkOlderMenu, type MarkOlderPeriod } from "./MarkOlderMenu.tsx";
 import { ExpandedArticle } from "./ExpandedArticle.tsx";
 import { SaveSearchButton } from "./SaveSearchDialog.tsx";
@@ -295,7 +296,7 @@ export function ReaderPage({ view }: { view: View }) {
   const listViews = useListViews();
   const viewsSettled = listViews.isSuccess || listViews.isError;
   const sortMenu = target !== null && !isSearch && hasSortMenu(target, categories.data);
-  const sort: ListSort = target !== null && sortMenu ? listSortOf(target, listViews.data?.items, categories.data) : "newest";
+  const sort: ListSort = target !== null && sortMenu ? listSortOf(target, listViews.data?.items, categories.data, listViews.data?.defaultSort) : "newest";
   const sortChange = useListViewChange(() => toast({ message: "並び順を保存できませんでした。もう一度試してください。" }));
   // The format is kept by the same entries as the order; every other list is in the standard format.
   const format: ListFormat = target !== null && sortMenu ? listFormatOf(target, listViews.data?.items, categories.data) : "standard";
@@ -818,6 +819,17 @@ export function ReaderPage({ view }: { view: View }) {
     void client.invalidateQueries({ queryKey: ["counts"] });
   }
 
+  /**
+   * What the list does once the digest above it marked the articles of its period read, or put them back: it is
+   * read again, as after marking all as read and after undoing that.
+   */
+  function afterDigestRead(what: "marked" | "undone") {
+    if (what === "marked") return void refresh();
+    retakeBase();
+    void client.invalidateQueries({ queryKey: ["articles"] });
+    void client.invalidateQueries({ queryKey: ["counts"] });
+  }
+
   function markAllRead() {
     return markRead((asOf) => asOf, true, "");
   }
@@ -1303,6 +1315,8 @@ export function ReaderPage({ view }: { view: View }) {
         }}
         className="min-h-0 flex-1 overflow-y-auto"
       >
+        {/* The morning starts here: the digest stands above the unread articles it sums up, and scrolls away with them. */}
+        {view === "unread" ? <LatestDigest to={articlePath} afterRead={afterDigestRead} /> : null}
         {/* A next page that could not be loaded is said below the rows, where the reader is. */}
         {wordsProblem !== null ? <ErrorNotice message={wordsProblem} /> : null}
         {active.isError && !active.isFetchNextPageError ? <ErrorNotice error={active.error} onRetry={() => void active.refetch()} /> : null}

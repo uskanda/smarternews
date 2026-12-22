@@ -3,7 +3,17 @@ import { createTestDb, fakeClock, seedFeed, seedFeedArticle } from "../testing/d
 import { insertArticle, reviseArticle } from "./articles.ts";
 import { createCategory, updateCategory } from "./categories.ts";
 import type { Database } from "./database.ts";
-import { DIGEST_MAX_ARTICLES, digestArticles, digestPeriodStart, getDigest, listDigestArticles, listDigests, saveDigest } from "./digests.ts";
+import {
+  DIGEST_MAX_ARTICLES,
+  digestArticles,
+  digestPeriodStart,
+  getDigest,
+  listDigestArticles,
+  listDigests,
+  markDigestPeriodRead,
+  recordDigestOpened,
+  saveDigest,
+} from "./digests.ts";
 import { createFilter } from "./filters.ts";
 import { replaceMentions } from "./mentions.ts";
 
@@ -236,5 +246,81 @@ describe("the articles of a list a digest is made from", () => {
     expect(narrowed.articles.map((entry) => entry.id)).toEqual([unread]);
     const byFeed = listDigestArticles(db, { type: "search", q: "semiconductor", feed }, NOW);
     expect(byFeed.target.label).toMatch(/^検索：semiconductor（フィード：.+）$/);
+  });
+});
+
+describe("opening a digest", () => {
+  it("records when it was first opened, and keeps that time", () => {
+    const db = createTestDb();
+    const id = store(db, NOW);
+    expect(listDigests(db)[0]!.openedAt).toBeNull();
+
+    expect(recordDigestOpened(db, id, "2026-03-01T08:00:00.000Z")).toBe("2026-03-01T08:00:00.000Z");
+    expect(recordDigestOpened(db, id, "2026-03-01T09:00:00.000Z")).toBe("2026-03-01T08:00:00.000Z");
+    expect(getDigest(db, id).openedAt).toBe("2026-03-01T08:00:00.000Z");
+    expect(() => recordDigestOpened(db, 999, NOW)).toThrow(expect.objectContaining({ code: "not_found" }));
+  });
+});
+
+describe("marking the period of a digest as read", () => {
+  const unread = (db: Database) =>
+    db
+      .prepare("SELECT id FROM articles WHERE is_read = 0 ORDER BY id")
+      .all()
+      .map((row) => Number(row.id));
+
+  it("marks the unread articles the digest took, and leaves those outside its period", () => {
+    const db = createTestDb();
+    const category = createCategory(db, { name: "Tech", kind: "news" }, clock);
+    const feed = seedFeed(db, { categoryId: category.id });
+    const inside = generated(db, category.id, { at: "2026-03-01T06:00:00.000Z" });
+    const before = generated(db, category.id, { at: "2026-02-28T12:00:00.000Z" });
+    const after = generated(db, category.id, { at: "2026-03-01T07:30:00.000Z" });
+    const delivered = seedFeedArticle(db, feed, { at: "2026-03-01T05:00:00.000Z" });
+    // Published long ago and delivered in the period: what counts is when it was stored, as for the digest.
+    const late = seedFeedArticle(db, feed, { at: "2026-01-01T00:00:00.000Z", storedAt: "2026-03-01T06:00:00.000Z" });
+    const old = seedFeedArticle(db, feed, { at: "2026-02-28T12:00:00.000Z" });
+    const id = store(db, NOW);
+
+    expect(markDigestPeriodRead(db, id, "2026-03-01T08:00:00.000Z")).toEqual([inside, delivered, late].sort((a, b) => a - b));
+    expect(unread(db)).toEqual([before, after, old].sort((a, b) => a - b));
+    expect(db.prepare("SELECT read_at FROM articles WHERE id = ?").get(inside)).toEqual({ read_at: "2026-03-01T08:00:00.000Z" });
+    // Nothing is left to mark.
+    expect(markDigestPeriodRead(db, id, "2026-03-01T08:05:00.000Z")).toEqual([]);
+  });
+
+  it("leaves an article unread that was revised after the period", () => {
+    const db = createTestDb();
+    const category = createCategory(db, { name: "Tech", kind: "news" }, clock);
+    const story = generated(db, category.id, { at: "2026-03-01T06:00:00.000Z" });
+    const id = store(db, NOW);
+    db.prepare("UPDATE articles SET updated_at = '2026-03-01T07:30:00.000Z' WHERE id = ?").run(story);
+
+    expect(markDigestPeriodRead(db, id, "2026-03-01T08:00:00.000Z")).toEqual([]);
+  });
+
+  it("leaves what filters hide and the articles of a disabled category, and marks hidden duplicates with the article kept", () => {
+    const db = createTestDb();
+    const category = createCategory(db, { name: "Tech", kind: "news" }, clock);
+    const off = createCategory(db, { name: "Off", kind: "news" }, clock);
+    const feed = seedFeed(db, { categoryId: category.id });
+    const kept = seedFeedArticle(db, feed, { at: "2026-03-01T05:00:00.000Z", title: "Kept" });
+    // Stored before the period, and read with the article it is a duplicate of.
+    const duplicate = seedFeedArticle(db, feed, { at: "2026-02-28T12:00:00.000Z", title: "A duplicate", duplicateOf: kept });
+    const hidden = seedFeedArticle(db, feed, { at: "2026-03-01T04:00:00.000Z", title: "Hidden by a filter" });
+    const disabled = generated(db, off.id);
+    updateCategory(db, off.id, { enabled: false });
+    createFilter(db, { action: "hide", scope: { type: "all" }, conditions: [{ fields: ["title"], match: "contains", value: "Hidden" }] }, clock);
+    const id = store(db, NOW);
+
+    expect(markDigestPeriodRead(db, id, "2026-03-01T08:00:00.000Z")).toEqual([kept, duplicate].sort((a, b) => a - b));
+    expect(unread(db)).toEqual([hidden, disabled].sort((a, b) => a - b));
+  });
+
+  it("refuses a digest made of a list, and one that does not exist", () => {
+    const db = createTestDb();
+    const list = store(db, NOW, { trigger: "list", target: { type: "starred", label: "スター" } });
+    expect(() => markDigestPeriodRead(db, list, NOW)).toThrow(expect.objectContaining({ code: "invalid" }));
+    expect(() => markDigestPeriodRead(db, 999, NOW)).toThrow(expect.objectContaining({ code: "not_found" }));
   });
 });

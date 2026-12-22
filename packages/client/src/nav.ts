@@ -4,6 +4,7 @@ import type {
   ArticleListQuery,
   Category,
   Counts,
+  DefaultSort,
   Feed,
   ListFormat,
   ListSort,
@@ -267,31 +268,40 @@ export function sortOptionsOf(target: ListTarget): ListSort[] {
 }
 
 /**
- * The order the list of the target is shown in: the one its list view keeps, newest first for an entry
- * without one, and always newest first where the order cannot be chosen. An order the menu of the entry does
- * not offer is newest first too.
+ * The order the list of the target is shown in: the one its list view keeps, the default order of the settings
+ * for an entry without one, and always newest first where the order cannot be chosen. An order the menu of the
+ * entry does not offer is newest first too.
  */
-export function listSortOf(target: ListTarget, views: readonly StoredView[] | undefined, categories: Category[] | undefined): ListSort {
+export function listSortOf(
+  target: ListTarget,
+  views: readonly StoredView[] | undefined,
+  categories: Category[] | undefined,
+  defaultSort: DefaultSort = "newest",
+): ListSort {
   if (!hasSortMenu(target, categories)) return "newest";
   const key = listKey(target);
-  const sort = views?.find((view) => view.key === key)?.sort ?? "newest";
+  const sort = views?.find((view) => view.key === key)?.sort ?? defaultSort;
   return sortOptionsOf(target).includes(sort) ? sort : "newest";
 }
+
+/** The orders the settings offer as the default one, in the order of the menu of the order. */
+export const DEFAULT_SORT_OPTIONS: readonly DefaultSort[] = ["newest", "oldest", "relevance"];
 
 /** A list view as the apps hold it: a setting it leaves out is the default. */
 export type StoredView = Pick<ListView, "key"> & Partial<Pick<ListView, "sort" | "format">>;
 
 /**
  * The list views as the server will answer them once it stores a change to one entry: the setting the change
- * leaves out keeps its value, and the entry is no longer listed once both settings are back to the defaults.
- * For the screens to take a change before the server answers.
+ * leaves out keeps its value, and the entry is no longer listed once both settings are back to the defaults,
+ * of which the order is the default order of the settings. For the screens to take a change before the server
+ * answers.
  */
-export function withViewChange(views: readonly StoredView[], key: string, patch: ListViewUpdate): ListView[] {
+export function withViewChange(views: readonly StoredView[], key: string, patch: ListViewUpdate, defaultSort: DefaultSort = "newest"): ListView[] {
   const stored = views.find((view) => view.key === key);
-  const sort = patch.sort ?? stored?.sort ?? "newest";
+  const sort = patch.sort ?? stored?.sort ?? defaultSort;
   const format = patch.format ?? stored?.format ?? "standard";
-  const others = views.filter((view) => view.key !== key).map((view) => ({ sort: "newest" as const, format: "standard" as const, ...view }));
-  return sort === "newest" && format === "standard" ? others : [...others, { key, sort, format }];
+  const others = views.filter((view) => view.key !== key).map((view) => ({ sort: defaultSort, format: "standard" as const, ...view }));
+  return sort === defaultSort && format === "standard" ? others : [...others, { key, sort, format }];
 }
 
 /** The formats of a list on the web, in the order the menu of the format offers them. */

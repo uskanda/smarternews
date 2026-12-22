@@ -65,11 +65,12 @@ export function useListSortChange(onFailed: () => void) {
       await client.cancelQueries({ queryKey: ["list-views"] });
       const before = client.getQueryData<ListViews>(["list-views"]);
       // The format the web keeps for the entry stays.
-      client.setQueryData<ListViews>(["list-views"], { items: withViewChange(before?.items ?? [], key, { sort }) });
+      const defaultSort = before?.defaultSort ?? "newest";
+      client.setQueryData<ListViews>(["list-views"], { items: withViewChange(before?.items ?? [], key, { sort }, defaultSort), defaultSort });
       return { before };
     },
     onError: (_error, _variables, context) => {
-      client.setQueryData<ListViews>(["list-views"], context?.before ?? { items: [] });
+      client.setQueryData<ListViews>(["list-views"], context?.before ?? { items: [], defaultSort: "newest" });
       onFailed();
     },
   });
