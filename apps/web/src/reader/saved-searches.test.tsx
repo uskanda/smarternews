@@ -2,7 +2,7 @@ import { createSavedSearch, listSavedSearches, setArticleFlags } from "@smartern
 import { seedFeed, seedFeedArticle } from "@smarternews/core/testing";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { makeServer, renderApp, type TestServer } from "../testing/harness.tsx";
+import { makeServer, renderApp, switchView, viewItems, type TestServer } from "../testing/harness.tsx";
 
 const MINUTE = 60_000;
 const nav = () => screen.getByRole("navigation", { name: "項目" });
@@ -99,7 +99,7 @@ describe("the list of a saved search", () => {
     await waitFor(() => expect(rowTitles()).toEqual(["新しい電池の工場", "電池の古い話"]));
     expect(within(nav()).getByRole("link", { name: named("電池の話題") })).toHaveAttribute("aria-current", "page");
 
-    await user.click(within(list()).getByRole("checkbox", { name: "既読も表示" }));
+    await switchView(user, "既読も表示");
     await waitFor(() => expect(rowTitles()).toEqual(["新しい電池の工場", "電池の既読の話", "電池の古い話"]));
   });
 
@@ -116,8 +116,7 @@ describe("the list of a saved search", () => {
     renderApp({ server, route: `/s/${saved.id}` });
     await waitFor(() => expect(rowTitles()).toHaveLength(2));
     expect(within(list()).queryByRole("button", { name: "すべて既読にする" })).not.toBeInTheDocument();
-    expect(within(list()).queryByRole("checkbox", { name: "重要度4以上だけ" })).not.toBeInTheDocument();
-    expect(within(list()).queryByRole("button", { name: /並び順/ })).not.toBeInTheDocument();
+    expect(viewItems()).toEqual(["既読も表示"]);
   });
 
   it("says so when the saved search is gone", async () => {

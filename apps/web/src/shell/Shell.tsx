@@ -217,7 +217,7 @@ function ListItem({
 }: {
   entry: NavEntry;
   to: string;
-  /** For a feed: its icon, or null for none. Left out for every other entry, which has no frame for one. */
+  /** For an entry below a category: the icon of a feed, or null for none. Left out for every other entry, which has no frame for one. */
   icon?: string | null;
   count?: number;
   /** True for a folded category whose hidden entry is the one that is open: the row shows where the reader is. */
@@ -407,7 +407,8 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
                             onKeyDown={openEntryMenu}
                             className="nav-row nav-child flex"
                           >
-                            {menu(child, <ListItem entry={child} to={pathOf(child)} icon={iconOf(child)} onNavigate={onNavigate} />)}
+                            {/* Every entry below a category has the frame of an icon, so that their names start at one place. */}
+                            {menu(child, <ListItem entry={child} to={pathOf(child)} icon={iconOf(child) ?? null} onNavigate={onNavigate} />)}
                           </li>
                         ))}
                   </ul>

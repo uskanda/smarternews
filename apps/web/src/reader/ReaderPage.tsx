@@ -37,6 +37,8 @@ import {
   buildNav,
   checkSearchWords,
   FEEDS_LABEL,
+  FORMAT_LABELS,
+  FORMAT_OPTIONS,
   GENERATED_LABEL,
   hasImportanceFilter,
   hasListControls,
@@ -49,6 +51,7 @@ import {
   mergeKept,
   nextTarget,
   RECENTLY_READ_LABEL,
+  SORT_LABELS,
   sortKeyFor,
   sortOptionsOf,
   targetFilter,
@@ -61,7 +64,7 @@ import { categorySettingsPath, listPathOf } from "../lib/paths.ts";
 import { lineHeights } from "../styles/sizes.ts";
 import { PaneResizer } from "../ui/PaneResizer.tsx";
 import { useToast } from "../shell/toast.tsx";
-import { Button, Checkbox, ErrorNotice, Loading, messageFor } from "../ui/controls.tsx";
+import { Button, Checkbox, ErrorNotice, Loading, messageFor, RefreshIcon } from "../ui/controls.tsx";
 import { LoadMore } from "../ui/LoadMore.tsx";
 import { AddFeedDialog } from "./AddFeedDialog.tsx";
 import { AddTopicButton } from "./AddTopicDialog.tsx";
@@ -72,11 +75,11 @@ import { countNewArticles } from "./count-new.ts";
 import { CategorySettingsLink, EventList } from "./EventList.tsx";
 import { FeedOptionsDialog } from "./FeedOptionsDialog.tsx";
 import { FeedStatusBanner } from "./FeedStatusBanner.tsx";
+import { ViewMenu, type ViewChoice, type ViewSwitch } from "./ViewMenu.tsx";
 import { MarkOlderMenu, type MarkOlderPeriod } from "./MarkOlderMenu.tsx";
 import { ExpandedArticle } from "./ExpandedArticle.tsx";
 import { SaveSearchButton } from "./SaveSearchDialog.tsx";
 import { firstRowBelow, useScrollToRead } from "./scroll-read.ts";
-import { FormatMenu, SortMenu } from "./SortMenu.tsx";
 import { SummarizeList } from "./SummarizeList.tsx";
 
 export type View =
@@ -584,6 +587,8 @@ export function ReaderPage({ view }: { view: View }) {
   };
   /** What a row shows beside the time: the feed of a feed article, the category of a generated one. */
   const sourceName = (item: ArticleSummary) => (item.origin === "feed" ? feedName(item.feedId) : categoryName(item.categoryId));
+  // The list of one feed, or of the generated articles of one category: every row has the name the list has.
+  const oneSource = view === "feed" || view === "category-generated";
 
   /**
    * Shows a change of the read state in the list: an unread or recently read list keeps the row. An article opened
@@ -1172,25 +1177,45 @@ export function ReaderPage({ view }: { view: View }) {
   // all again. A row shows the time of day, 昨日, or a date, none of which changes within the minute.
   const listMinute = Math.floor(now().getTime() / 60_000) * 60_000;
 
+  // The order, the format and the switches of the list are in one menu, so that the header is one row.
+  const viewChoices: ViewChoice<string>[] =
+    sortMenu && target !== null
+      ? [
+          { name: "並び順", value: sort, options: sortOptionsOf(target), labels: SORT_LABELS, onChange: (next) => changeSort(next as ListSort) },
+          { name: "形式", value: format, options: FORMAT_OPTIONS, labels: FORMAT_LABELS, onChange: (next) => changeFormat(next as ListFormat) },
+        ]
+      : [];
+  const viewSwitches: ViewSwitch[] = [
+    ...(readToggle ? [{ label: "既読も表示", checked: includeRead, onChange: (on: boolean) => toggleParam("read", "1", on) }] : []),
+    ...(importanceFilter ? [{ label: "重要度4以上だけ", checked: importantOnly, onChange: (on: boolean) => toggleParam("min", "4", on) }] : []),
+  ];
+
   const listActions = (
     <>
       {canMarkAll ? (
         <span className="flex">
-          <Button className="rounded-r-none!" disabled={markingAll} onClick={() => void runMarkAll(markAllRead)}>
-            すべて既読にする
+          {/* Said in full to a screen reader and on hover; the words shown are short, so that the name of the list keeps its room. */}
+          <Button className="rounded-r-none!" aria-label="すべて既読にする" title="すべて既読にする" disabled={markingAll} onClick={() => void runMarkAll(markAllRead)}>
+            すべて既読
           </Button>
           <MarkOlderMenu disabled={markingAll} onChoose={(period) => void runMarkAll(() => markOlderRead(period))} />
         </span>
       ) : null}
       {/* While rows are held, the button that reads the list again says how many: it takes their place, as a
-          third button beside 既読 leaves 読み直す no room in a narrow list. */}
+          text button more beside 既読 leaves the list's name no room in a narrow list. */}
       {held.length > 0 && !refreshing ? (
         <Button variant="primary" onClick={() => void refreshByUser()} title={`新しい記事が${held.length}件あります。押すと一覧に入れます`}>
           新着{held.length}件
         </Button>
       ) : (
-        <Button onClick={() => void refreshByUser()} disabled={refreshing}>
-          {refreshing ? "読み直し中…" : "読み直す"}
+        <Button
+          className="icon-button px-0!"
+          aria-label={refreshing ? "読み直し中…" : "読み直す"}
+          title={refreshing ? "読み直し中…" : "読み直す"}
+          onClick={() => void refreshByUser()}
+          disabled={refreshing}
+        >
+          <RefreshIcon />
         </Button>
       )}
     </>
@@ -1219,25 +1244,31 @@ export function ReaderPage({ view }: { view: View }) {
     />
   ) : (
     <section aria-label="記事の一覧" className="flex h-full min-h-0 flex-col bg-surface">
-      <header className="flex flex-col gap-sm border-b border-outline px-lg py-md">
-        {/* The buttons go below the name only when it would keep less than six characters beside them, as on a
-            narrow screen with larger text; they wrap among themselves when even one row cannot hold both. */}
+      <header className="flex flex-col gap-xs border-b border-outline px-lg py-sm">
+        {/* One row: the name, and the buttons at its right. The buttons go below the name only when it would keep
+            less than six characters beside them, as on a narrow screen with larger text; they wrap among
+            themselves when even one row cannot hold them all. */}
         <div className="flex flex-wrap items-center justify-between gap-sm">
           <h1 className="min-w-0 grow basis-[6em] truncate type-headline-md" title={title}>
             {title}
           </h1>
-          <div className="flex flex-wrap gap-sm">{listActions}</div>
+          <div className="flex flex-wrap gap-sm">
+            {listActions}
+            <ViewMenu choices={viewChoices} switches={viewSwitches} />
+          </div>
         </div>
-        <div className="flex flex-wrap gap-x-lg gap-y-xs">
-          {readToggle ? (
-            <Checkbox label="既読も表示" checked={includeRead} onChange={(event) => toggleParam("read", "1", event.target.checked)} />
-          ) : null}
-          {importanceFilter ? (
-            <Checkbox label="重要度4以上だけ" checked={importantOnly} onChange={(event) => toggleParam("min", "4", event.target.checked)} />
-          ) : null}
-          {sortMenu && target !== null ? <SortMenu sort={sort} options={sortOptionsOf(target)} onChange={changeSort} /> : null}
-          {sortMenu && target !== null ? <FormatMenu format={format} onChange={changeFormat} /> : null}
-          {/* Beside the switches rather than beside 読み直す: a third button there leaves the list's name no room.
+        {/* Narrowed to the important articles: said where it is seen, as the switch itself is in the menu. */}
+        {importantOnly ? (
+          <p data-list-narrowed className="flex flex-wrap items-center gap-x-sm type-label-sm text-on-surface-muted">
+            重要度4以上だけを表示しています
+            <Button variant="quiet" size="sm" onClick={() => toggleParam("min", "4", false)}>
+              絞り込みを解除
+            </Button>
+          </p>
+        ) : null}
+        {/* What belongs to this list alone, in a row of its own; most lists have none. */}
+        <div className="flex flex-wrap gap-x-lg gap-y-xs empty:hidden">
+          {/* Below the name rather than beside 読み直す: a button more there leaves the list's name no room.
               An event category lists events by day and takes no feeds; it never reaches this header anyway. */}
           {view === "category" && category?.kind === "news" && categories.data ? <AddFeedDialog categories={categories.data} category={category} /> : null}
           {(view === "feeds" || view === "uncategorized") && categories.data ? <AddFeedDialog categories={categories.data} /> : null}
@@ -1358,7 +1389,7 @@ export function ReaderPage({ view }: { view: View }) {
                   article={item}
                   to={articlePath(item.id)}
                   selected={item.id === current}
-                  sourceName={sourceName(item)}
+                  sourceName={oneSource ? null : sourceName(item)}
                   timeZone={timeZone}
                   now={listMinute}
                   time={recentlyRead ? "read" : "updated"}
