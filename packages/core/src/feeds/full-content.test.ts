@@ -3,6 +3,7 @@ import { getArticle, setArticleFlags } from "../db/articles.ts";
 import { insertFeed, updateFeed } from "../db/feeds.ts";
 import { Fetcher } from "../fetch/http.ts";
 import { PageFetcher } from "../fetch/pages.ts";
+import { extractThreadIdle } from "../sources/extract-thread.ts";
 import { createTestDb, fakeClock, seedFeedArticle } from "../testing/db.ts";
 import { fakeFetch, html } from "../testing/http.ts";
 import { fakeLlm } from "../testing/llm.ts";
@@ -221,7 +222,12 @@ describe("FullContentWorker", () => {
       request.url.endsWith("/robots.txt")
         ? new Response("none", { status: 404 })
         : new Promise<Response>((resolve) => waiting.push({ url: request.url, release: () => resolve(fullPage()) }));
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+    // The page is read on another thread: what follows it starts only once that thread has answered.
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await extractThreadIdle();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    };
     const release = async () => {
       waiting.shift()!.release();
       await settle();
