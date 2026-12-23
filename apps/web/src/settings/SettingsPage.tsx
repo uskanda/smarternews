@@ -5,49 +5,35 @@ import {
   STALE_FEED_DAYS_MAX,
   type Category,
   type DefaultSort,
-  type ProviderStatus,
   type Settings,
-  type TaskName,
-  type Usage,
 } from "@smarternews/core/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import {
   ApiError,
-  budgetWarningLabel,
   checkRequired,
   checkText,
   checkTimes,
   checkWholeNumber,
   DEFAULT_SORT_OPTIONS,
   fieldMessage,
-  formatUsd,
-  periodDayLabel,
-  projectionLabel,
   settingsFileProblem,
   SORT_LABELS,
-  TASK_LABEL,
-  THEME_CHOICES,
-  THEME_LABEL,
 } from "@smarternews/client";
-import { useCategories, useProviders, useSettings, useTopics, useUsage } from "../api/queries.ts";
+import { useCategories, useSettings, useTopics } from "../api/queries.ts";
 import { useApp } from "../app/context.ts";
 import { saveBlob } from "../lib/download.ts";
-import { chooseHideRead, useHideRead } from "../lib/hide-read.ts";
 import { usePending } from "../lib/pending.ts";
-import { chooseScrollRead, useScrollRead } from "../lib/scroll-read.ts";
-import { chooseTheme, useThemeChoice } from "../lib/theme.ts";
 import { useToast } from "../shell/toast.tsx";
 import { ConfirmDialog } from "../ui/ConfirmDialog.tsx";
 import { Badge, Button, Checkbox, ErrorNotice, Field, Loading, messageFor } from "../ui/controls.tsx";
 import { useScrollToHash } from "../ui/useScrollToHash.ts";
 import { LANGUAGE_FORMAT_HINT, problemsOf, REGION_FORMAT_HINT, TIME_FORMAT_HINT, type Problems } from "./checks.ts";
-import { ConnectCode } from "./ConnectCode.tsx";
+import { SECTION, SettingsHeader } from "./layout.tsx";
 import { UnsavedGuard, useUnsaved, useUnsavedLeaving } from "../ui/unsaved.tsx";
 
 export const KIND_LABEL = { news: "ニュース", event: "イベント" } as const;
-const SECTION = "flex flex-col gap-md border-b border-outline px-lg py-xl md:px-2xl";
 
 /** The times written in a field, separated by commas, 、 or spaces. */
 function timesOf(text: string): string[] {
@@ -426,71 +412,6 @@ function GlobalSettings({ settings }: { settings: Settings }) {
   );
 }
 
-/**
- * What this browser keeps for itself: the colour scheme, whether the list marks read what is scrolled past, and
- * whether the left pane hides the entries without unread articles. A change takes effect at once: none of them
- * is part of the settings on the server.
- */
-function DeviceSettings() {
-  const choice = useThemeChoice();
-  const scrollRead = useScrollRead();
-  const hideRead = useHideRead();
-  const id = useId();
-  return (
-    <section id="device" aria-labelledby={`${id}-title`} className={SECTION}>
-      <h2 id={`${id}-title`} tabIndex={-1} className="type-headline-md">
-        この端末の設定
-      </h2>
-      <p id={`${id}-hint`} className="max-w-measure type-body-md text-on-surface-muted">
-        この区画の設定は、このブラウザーだけに保存し、サーバーには送りません。
-      </p>
-      <div className="flex flex-col gap-xs">
-        <span id={`${id}-theme`} className="type-label-md">
-          配色
-        </span>
-        <div
-          role="radiogroup"
-          aria-labelledby={`${id}-theme`}
-          aria-describedby={`${id}-theme-hint ${id}-hint`}
-          className="flex flex-wrap gap-x-lg gap-y-xs type-body-md"
-        >
-          {THEME_CHOICES.map((value) => (
-            <label key={value} className="inline-flex cursor-pointer items-center gap-xs">
-              <input type="radio" name="theme" className="accent-primary" checked={choice === value} onChange={() => chooseTheme(value)} />
-              {THEME_LABEL[value]}
-            </label>
-          ))}
-        </div>
-        <p id={`${id}-theme-hint`} className="max-w-measure type-label-sm text-on-surface-muted">
-          「端末に従う」は、端末が暗い配色のとき「ダークブルー」で表示します。
-        </p>
-      </div>
-      <div className="flex flex-col gap-xs">
-        <Checkbox
-          label="スクロールした記事を既読にする"
-          checked={scrollRead}
-          aria-describedby={`${id}-scroll-hint`}
-          onChange={(event) => chooseScrollRead(event.target.checked)}
-        />
-        <p id={`${id}-scroll-hint`} className="max-w-measure type-label-sm text-on-surface-muted">
-          記事の一覧を送ったとき、一覧の上端を越えた記事を既読にします。最近読んだ記事、検索の結果、イベントの一覧は対象にしません。
-        </p>
-      </div>
-      <div className="flex flex-col gap-xs">
-        <Checkbox
-          label="未読のない項目を左のペインで隠す"
-          checked={hideRead}
-          aria-describedby={`${id}-hide-read-hint`}
-          onChange={(event) => chooseHideRead(event.target.checked)}
-        />
-        <p id={`${id}-hide-read-hint`} className="max-w-measure type-label-sm text-on-surface-muted">
-          未読が0のカテゴリと購読フィードを、左のペインに出しません。開いている項目と、取得に問題のある購読フィードは出します。Shift+JとShift+Kも、隠した項目を通りません。
-        </p>
-      </div>
-    </section>
-  );
-}
-
 function SettingsFile() {
   const { api } = useApp();
   const client = useQueryClient();
@@ -599,244 +520,6 @@ function SettingsFile() {
   );
 }
 
-/** What the budget period spent, against the monthly budget, with the warning once it passes the warning share. */
-function Budget({ status }: { status: ProviderStatus }) {
-  const { budget } = status;
-  const warning = budgetWarningLabel(budget);
-  const billable = status.providers.some((provider) => provider.billable);
-  return (
-    <div role="group" aria-label="月の予算" className="flex max-w-measure flex-col gap-sm">
-      <h3 className="type-label-md">月の予算</h3>
-      <p className="type-body-md">
-        {periodDayLabel(budget.periodStart)}から{periodDayLabel(budget.periodEnd)}まで（UTC）{" "}
-        <span className="tabular-nums type-label-md">
-          {formatUsd(budget.spentUsd)} / {formatUsd(budget.monthlyBudgetUsd)}
-        </span>
-        <span className="pl-md text-on-surface-muted">警告は{Math.round(budget.warnRatio * 100)}%から</span>
-      </p>
-      {warning ? (
-        <p role="status" aria-label="予算の警告" className="rounded-md border border-warning px-lg py-sm type-body-md text-warning">
-          {warning}
-        </p>
-      ) : null}
-      {budget.unknownCostCalls > 0 ? (
-        <p className="type-label-sm text-on-surface-muted">
-          金額のわからない呼び出しが{budget.unknownCostCalls}件あります。時間切れなどで応答が届かなかった呼び出しで、その分だけ、合計は実際より少ないことがあります。
-        </p>
-      ) : null}
-      <p className="type-label-sm text-on-surface-muted">
-        {billable
-          ? "金額は、APIが返したトークン数とモデルの単価からサーバーが計算した見込みです。請求の額とは一致しないことがあります。"
-          : "金額のかかるプロバイダー（アダプターが anthropic のもの）はありません。月の予算には、その呼び出しだけを数えます。"}
-      </p>
-    </div>
-  );
-}
-
-function Providers() {
-  const providers = useProviders();
-  const status = providers.data;
-  return (
-    <section id="providers" aria-label="プロバイダー" className={SECTION}>
-      <h2 tabIndex={-1} className="type-headline-md">プロバイダー</h2>
-      {providers.isError ? <ErrorNotice error={providers.error} onRetry={() => void providers.refetch()} /> : null}
-      {status ? (
-        <>
-          <p className="type-body-md">
-            今日のLLMの呼び出し{" "}
-            <span className="tabular-nums type-label-md">
-              {status.llmCallsToday} / {status.limits.llmCallsPerDay}
-            </span>
-            <span className="pl-md text-on-surface-muted">1回の実行の上限 {status.limits.llmCallsPerRun}</span>
-          </p>
-          <Budget status={status} />
-          <div className="max-w-measure overflow-x-auto">
-            <table aria-label="プロバイダーの一覧" className="w-full text-left type-body-md">
-              <thead className="type-label-sm text-on-surface-muted">
-                <tr>
-                  <th className="py-xs pr-lg font-normal">名前</th>
-                  <th className="py-xs pr-lg font-normal">アダプター</th>
-                  <th className="py-xs pr-lg font-normal">モデル</th>
-                  <th className="py-xs pr-lg font-normal">Webの検索</th>
-                  <th className="py-xs text-right font-normal">期間の金額</th>
-                </tr>
-              </thead>
-              <tbody>
-                {status.providers.map((provider) => (
-                  <tr key={provider.name} className="border-t border-outline">
-                    <td className="py-xs pr-lg">{provider.name}</td>
-                    <td className="py-xs pr-lg">{provider.adapter}</td>
-                    <td className="py-xs pr-lg">{provider.model}</td>
-                    <td className="py-xs pr-lg">{provider.webSearch ? "できる" : "できない"}</td>
-                    <td className="py-xs text-right tabular-nums">
-                      {provider.billable ? formatUsd(status.budget.byProvider[provider.name] ?? 0) : "かからない"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="max-w-measure overflow-x-auto">
-            <table aria-label="タスクの割り当てと金額" className="w-full text-left type-body-md">
-              <thead className="type-label-sm text-on-surface-muted">
-                <tr>
-                  <th className="py-xs pr-lg font-normal">タスク</th>
-                  <th className="py-xs pr-lg font-normal">プロバイダー</th>
-                  <th className="py-xs text-right font-normal">期間の金額</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(Object.keys(TASK_LABEL) as TaskName[]).map((task) => (
-                  <tr key={task} className="border-t border-outline">
-                    <th scope="row" className="py-xs pr-lg text-left font-normal text-on-surface-muted">
-                      {TASK_LABEL[task]}
-                    </th>
-                    <td className="py-xs pr-lg">{status.tasks[task]}</td>
-                    <td className="py-xs text-right tabular-nums">{formatUsd(status.budget.byTask[task] ?? 0)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="max-w-measure type-label-sm text-on-surface-muted">
-            プロバイダー、割り当て、月の予算は、サーバーの <code>config.yaml</code> で変更します。この画面からは変更できません。
-          </p>
-        </>
-      ) : null}
-    </section>
-  );
-}
-
-/** Money in a cell of the usage tables, or that it costs nothing when no provider does. */
-function usageCost(usage: Usage, costUsd: number): string {
-  return usage.billable ? formatUsd(costUsd) : "かからない";
-}
-
-const CELL = "py-xs pr-lg text-right tabular-nums";
-const HEAD = "py-xs pr-lg text-right font-normal whitespace-nowrap";
-
-/** The money and calls of each category, with what its articles were worth to the reader, and the calls outside runs last. */
-function UsageByCategory({ usage }: { usage: Usage }) {
-  const { outsideRuns } = usage;
-  return (
-    <div className="max-w-measure overflow-x-auto">
-      <table aria-label="カテゴリごとの利用量" className="w-full text-left type-body-md">
-        <thead className="type-label-sm text-on-surface-muted">
-          <tr>
-            <th className="py-xs pr-lg font-normal">カテゴリ</th>
-            <th className={HEAD}>回数</th>
-            <th className={HEAD}>金額</th>
-            <th className={HEAD}>作った記事</th>
-            <th className={HEAD}>開いた記事</th>
-            <th className="py-xs text-right font-normal whitespace-nowrap">1件あたり</th>
-          </tr>
-        </thead>
-        <tbody>
-          {usage.byCategory.map((row) => (
-            <tr key={row.categoryId} className="border-t border-outline">
-              <th scope="row" className="py-xs pr-lg text-left font-normal">
-                {row.name}
-              </th>
-              <td className={CELL}>{row.calls}</td>
-              <td className={CELL}>{usageCost(usage, row.costUsd)}</td>
-              <td className={CELL}>{row.articlesCreated}</td>
-              <td className={CELL}>{row.articlesOpened}</td>
-              <td className="py-xs text-right tabular-nums">
-                {usage.billable ? (row.costPerOpenedUsd === null ? "—" : formatUsd(row.costPerOpenedUsd)) : "かからない"}
-              </td>
-            </tr>
-          ))}
-          <tr className="border-t border-outline">
-            <th scope="row" className="py-xs pr-lg text-left font-normal text-on-surface-muted">
-              実行に属さない呼び出し
-            </th>
-            <td className={CELL}>{outsideRuns.calls}</td>
-            <td className={CELL}>{usageCost(usage, outsideRuns.costUsd)}</td>
-            <td className={CELL} />
-            <td className={CELL} />
-            <td className="py-xs" />
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-/** The money and calls of each UTC day of the period, with a bar that lets the busy days stand out. */
-function UsageByDay({ usage }: { usage: Usage }) {
-  // Without a provider that costs money, the bars follow the calls.
-  const measure = (day: Usage["byDay"][number]) => (usage.billable ? day.costUsd : day.calls);
-  const most = Math.max(0, ...usage.byDay.map(measure));
-  return (
-    <div className="max-w-measure overflow-x-auto">
-      <table aria-label="日ごとの利用量" className="w-full text-left type-body-md">
-        <thead className="type-label-sm text-on-surface-muted">
-          <tr>
-            <th className="py-xs pr-lg font-normal whitespace-nowrap">日（UTC）</th>
-            <th colSpan={2} className="py-xs pr-lg font-normal">
-              金額
-            </th>
-            <th className="py-xs text-right font-normal whitespace-nowrap">回数</th>
-          </tr>
-        </thead>
-        <tbody>
-          {usage.byDay.map((day) => (
-            <tr key={day.day} className="border-t border-outline">
-              <th scope="row" className="py-xs pr-lg text-left font-normal whitespace-nowrap tabular-nums">
-                {periodDayLabel(day.day)}
-              </th>
-              <td className="py-xs pr-sm text-right whitespace-nowrap tabular-nums">{usageCost(usage, day.costUsd)}</td>
-              <td className="w-full py-xs pr-lg align-middle">
-                <div
-                  aria-hidden="true"
-                  className="h-sm rounded-sm bg-outline-strong"
-                  style={{ width: `${most > 0 ? Math.round((measure(day) / most) * 100) : 0}%` }}
-                />
-              </td>
-              <td className="py-xs text-right tabular-nums">{day.calls}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-/** The model calls of the budget period by category and by day, and where the money is heading. */
-function UsageSection() {
-  const usage = useUsage();
-  const data = usage.data;
-  return (
-    <section id="usage" aria-label="利用量" className={SECTION}>
-      <h2 tabIndex={-1} className="type-headline-md">利用量</h2>
-      {usage.isError ? <ErrorNotice error={usage.error} onRetry={() => void usage.refetch()} /> : null}
-      {data ? (
-        <>
-          <p className="max-w-measure type-body-md">
-            予算の期間の{periodDayLabel(data.periodStart)}から今日まで（UTC）のLLMの呼び出しです。
-            {data.billable ? null : "金額のかかるプロバイダーはないので、回数で示します。"}
-          </p>
-          {data.billable ? (
-            <p className="max-w-measure type-body-md">
-              {projectionLabel(data)}
-              <span className="text-on-surface-muted">見込みの額で、請求の額とは一致しないことがあります。</span>
-            </p>
-          ) : null}
-          <h3 className="type-label-md">カテゴリごと</h3>
-          <UsageByCategory usage={data} />
-          <p className="max-w-measure type-label-sm text-on-surface-muted">
-            作った記事と開いた記事は、期間の中で作った生成記事の数です。1件あたりは、開いた記事1件あたりの金額です。実行に属さない呼び出しは、要約、翻訳、セレクターの提案、ダイジェストと、実行の記録が30日を過ぎて消えた呼び出しです。
-          </p>
-          <h3 className="type-label-md">日ごと</h3>
-          <UsageByDay usage={data} />
-        </>
-      ) : usage.isPending ? (
-        <Loading />
-      ) : null}
-    </section>
-  );
-}
-
 /** The sections of the page, in their order, as the links at the top name them. */
 const SECTIONS = [
   { id: "categories", name: "カテゴリ" },
@@ -844,33 +527,22 @@ const SECTIONS = [
   { id: "term-highlights", name: "語の色付け" },
   { id: "reader", name: "読み手情報" },
   { id: "global", name: "全体設定" },
-  { id: "device", name: "この端末の設定" },
   { id: "settings-file", name: "設定ファイル" },
-  { id: "providers", name: "プロバイダー" },
-  { id: "usage", name: "利用量" },
-  { id: "connect", name: "アプリの接続" },
-  { id: "tokens", name: "トークン" },
 ] as const;
 
-/** Links to every section, wrapping onto more lines when the width runs out, and scrolling away with the page. */
-function SectionLinks() {
-  return (
-    <nav aria-label="設定の区画">
-      <ul className="flex flex-wrap gap-x-lg gap-y-xs type-body-md">
-        {SECTIONS.map((section) => (
-          <li key={section.id}>
-            <Link to={`/settings#${section.id}`} className="tap text-primary underline underline-offset-4">
-              {section.name}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  );
-}
+/** Where the sections that left this page are now, for the addresses kept from before the settings were split. */
+const MOVED: Record<string, string> = {
+  "#device": "/settings/device#device",
+  "#connect": "/settings/device#connect",
+  "#tokens": "/settings/device#tokens",
+  "#providers": "/settings/operations#providers",
+  "#usage": "/settings/operations#usage",
+};
 
-/** Everything that is configured rather than read: categories, the reader, global settings, the settings file. */
+/** What decides the content that is read: categories, feeds, the reader, global settings, the settings file. */
 export function SettingsPage() {
+  const moved = MOVED[useLocation().hash];
+  if (moved) return <Navigate to={moved} replace />;
   return (
     <UnsavedGuard>
       <SettingsSections />
@@ -879,20 +551,13 @@ export function SettingsPage() {
 }
 
 function SettingsSections() {
-  const { clearToken } = useApp();
   const settings = useSettings();
-  const providers = useProviders();
-  const usage = useUsage();
-  // The reader and the global settings appear only once the settings are in, and the sections of the providers and
-  // of the usage grow when theirs are, so the page scrolls to the section the address names after all of them.
-  useScrollToHash(!settings.isPending && !providers.isPending && !usage.isPending);
-  const [clearing, setClearing] = useState(false);
+  // The reader and the global settings appear only once the settings are in, so the page scrolls to the section
+  // the address names after them.
+  useScrollToHash(!settings.isPending);
   return (
     <div className="h-full overflow-y-auto bg-surface">
-      <header className="flex flex-col gap-md border-b border-outline px-lg py-md md:px-2xl">
-        <h1 className="type-headline-md">設定</h1>
-        <SectionLinks />
-      </header>
+      <SettingsHeader path="/settings" sections={SECTIONS} />
       <Categories />
       <section id="feeds" aria-label="購読フィード" className={SECTION}>
         <h2 tabIndex={-1} className="type-headline-md">購読フィード</h2>
@@ -937,38 +602,7 @@ function SettingsSections() {
       ) : settings.isPending ? (
         <Loading />
       ) : null}
-      <DeviceSettings />
       <SettingsFile />
-      <Providers />
-      <UsageSection />
-      <section id="connect" aria-label="アプリの接続" className={SECTION}>
-        <h2 className="type-headline-md">アプリの接続</h2>
-        <ConnectCode />
-      </section>
-      <section id="tokens" aria-label="トークン" className={SECTION}>
-        <h2 tabIndex={-1} className="type-headline-md">トークン</h2>
-        <p className="max-w-measure type-body-md text-on-surface-muted">
-          このブラウザーに保存したAPIのトークンを消します。次に開くとき、もう一度入力が必要になります。
-        </p>
-        <div>
-          <Button onClick={() => setClearing(true)}>このブラウザーからトークンを消す</Button>
-        </div>
-        <ConfirmDialog
-          open={clearing}
-          title="トークンを消しますか"
-          onDismiss={() => setClearing(false)}
-          actions={
-            <>
-              <Button variant="danger" onClick={clearToken}>
-                消す
-              </Button>
-              <Button onClick={() => setClearing(false)}>やめる</Button>
-            </>
-          }
-        >
-          <p>このブラウザーに保存したトークンを消します。次に開くとき、サーバーで表示したトークンをもう一度入力する必要があります。</p>
-        </ConfirmDialog>
-      </section>
     </div>
   );
 }
