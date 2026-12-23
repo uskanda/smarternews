@@ -81,6 +81,10 @@ terms:
     definition: "タスクを実行するLLMの提供元で、設定で名前を付けて登録する。"
     aliases: ["プロバイダ", "LLMバックエンド"]
     en: "provider"
+  - term: "プロバイダーの異常"
+    definition: "あるプロバイダーの直近の呼び出しが、3回以上続けて応答なしで終わっている状態。次に応答があるまで続く。"
+    aliases: ["プロバイダーの障害"]
+    en: "failing provider"
   - term: "アダプター"
     definition: "プロバイダーの呼び出し方を共通のインターフェースに合わせる実装。"
     aliases: ["アダプタ", "ドライバー"]

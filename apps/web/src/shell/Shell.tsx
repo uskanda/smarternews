@@ -8,6 +8,7 @@ import {
   listKey,
   nextEventCategory,
   parseListKey,
+  providerFailureLabel,
   SAVED_SEARCHES_LABEL,
   stepTarget,
   type FeedState,
@@ -599,6 +600,27 @@ function BudgetWarning() {
   );
 }
 
+/**
+ * The warning above every page while the latest calls of a provider all failed: nothing is generated until it
+ * answers again, and the lists alone do not show that.
+ */
+function ProviderFailureWarning() {
+  const status = useProviders().data;
+  const text = status ? providerFailureLabel(status.providers) : null;
+  if (!text) return null;
+  return (
+    <div role="status" aria-label="プロバイダーの失敗の警告" className="flex flex-wrap items-baseline gap-x-md gap-y-xs border-b border-error bg-surface px-lg py-sm type-body-md text-error">
+      <span>{text}</span>
+      <Link to="/runs" className="underline underline-offset-2">
+        実行履歴
+      </Link>
+      <Link to="/settings#providers" className="underline underline-offset-2">
+        プロバイダーの設定
+      </Link>
+    </div>
+  );
+}
+
 /** The frame around every page: the navigation pane, or a button that opens it on narrower screens. */
 export function Shell() {
   const layout = useLayout();
@@ -708,6 +730,7 @@ export function Shell() {
             <span className="type-label-md">smarternews</span>
           </header>
         ) : null}
+        <ProviderFailureWarning />
         <BudgetWarning />
         <main id="content" tabIndex={-1} className="min-h-0 flex-1 focus:outline-none">
           <Outlet />

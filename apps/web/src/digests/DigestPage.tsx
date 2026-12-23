@@ -1,5 +1,5 @@
 import type { Digest, DigestRequestResult, DigestSummary, DigestTrigger } from "@smarternews/core/api";
-import { ApiError, formatFull } from "@smarternews/client";
+import { ApiError, digestFailureLabel, formatFull } from "@smarternews/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -168,6 +168,7 @@ export function DigestPage() {
   const items = digests.data?.items ?? [];
   const latest = items[0]?.id ?? null;
   const building = digests.data?.building ?? false;
+  const failure = digests.data?.lastFailure ?? null;
   // Without a digest in the path, the page shows the latest one there was when it was opened: one made later,
   // on schedule, does not take the place of the one being read. One asked for on this page does, when it is done.
   const [pin, setPin] = useState<Pin>({ named, id: latest, following: false, building });
@@ -215,6 +216,11 @@ export function DigestPage() {
           onAsked={() => setPin((current) => ({ ...current, following: true }))}
         />
       </header>
+      {failure && !building ? (
+        <p role="alert" className="border-b border-outline px-lg py-sm type-body-md text-error md:px-2xl">
+          {digestFailureLabel(formatFull(failure.at, timeZone), failure)}「いま作る」でやり直せます。
+        </p>
+      ) : null}
       {digests.isError ? <ErrorNotice error={digests.error} onRetry={() => void digests.refetch()} /> : null}
       {digests.isPending && !digests.isError ? <Loading /> : null}
       {digests.isSuccess && items.length === 0 ? (

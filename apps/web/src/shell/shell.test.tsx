@@ -866,6 +866,47 @@ describe("the warning of the monthly budget", () => {
   });
 });
 
+describe("the warning of a failing provider", () => {
+  function failing(calls: number) {
+    const server = makeServer("2026-03-01T12:00:00.000Z");
+    const insert = server.db.prepare("INSERT INTO llm_calls (task, provider, duration_ms, ok, error, created_at) VALUES ('judge', 'judge', 1, 0, ?, ?)");
+    for (let minute = 1; minute <= calls; minute += 1) insert.run("the provider answered with HTTP status 401", `2026-03-01T11:0${minute}:00.000Z`);
+    return server;
+  }
+  const warning = () => screen.queryByRole("status", { name: "プロバイダーの失敗の警告" });
+
+  it("shows on any screen once three calls in a row failed, with the reason, and leads to the run history", async () => {
+    const { user, path } = renderApp({ server: failing(3), width: 1280 });
+
+    await waitFor(() => expect(warning()).toHaveTextContent("LLMのプロバイダー「judge」の呼び出しが3回続けて失敗しています（the provider answered with HTTP status 401）"));
+    expect(within(warning()!).getByRole("link", { name: "プロバイダーの設定" })).toBeInTheDocument();
+    await user.click(within(warning()!).getByRole("link", { name: "実行履歴" }));
+
+    expect(path()).toBe("/runs");
+  });
+
+  it("does not show while fewer calls failed", async () => {
+    renderApp({ server: failing(2), width: 1280 });
+
+    expect(await screen.findByRole("region", { name: "記事の一覧" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("navigation", { name: "項目" })).toBeInTheDocument());
+    expect(warning()).not.toBeInTheDocument();
+  });
+
+  it("goes away once the provider answers a call and the screen reads the providers again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const server = failing(3);
+    renderApp({ server, width: 1280 });
+    await waitFor(() => expect(warning()).toBeInTheDocument());
+
+    server.db.prepare("INSERT INTO llm_calls (task, provider, duration_ms, ok, created_at) VALUES ('judge', 'judge', 1, 1, '2026-03-01T11:30:00.000Z')").run();
+    await vi.advanceTimersByTimeAsync(61_000);
+
+    await waitFor(() => expect(warning()).not.toBeInTheDocument());
+  });
+});
+
 describe("the marks of a feed's state in the left pane", () => {
   const feedOf = (server: TestServer, title: string, categoryId: number | null) =>
     insertFeed(server.db, { url: `https://${title.toLowerCase()}.example.org/feed.xml`, title, categoryId }, server.clock);

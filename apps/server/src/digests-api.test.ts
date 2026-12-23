@@ -205,4 +205,31 @@ describe("the digests API", () => {
     expect(response.status).toBe(400);
     expect((await (await s.get("/api/v1/counts")).json()).unread).toBe(1);
   });
+
+  it("says when the latest digest could not be made and why, until one is made", async () => {
+    let down = true;
+    const s = testServer("2026-03-01T06:00:00.000Z", {
+      digest: (request) => {
+        if (down) throw new Error("the provider answered with HTTP status 401");
+        return answer(request);
+      },
+    });
+    s.article(s.category("Security").id, { title: "Story" });
+    expect((await (await s.get("/api/v1/digests")).json()).lastFailure).toBeNull();
+
+    s.digests.buildNow();
+    await s.digests.idle();
+
+    expect((await (await s.get("/api/v1/digests")).json()).lastFailure).toEqual({
+      at: "2026-03-01T06:00:00.000Z",
+      message: "the provider answered with HTTP status 401",
+    });
+
+    down = false;
+    s.clock.set("2026-03-01T06:10:00.000Z");
+    s.digests.buildNow();
+    await s.digests.idle();
+
+    expect((await (await s.get("/api/v1/digests")).json()).lastFailure).toBeNull();
+  });
 });
