@@ -12,7 +12,7 @@ import {
 import { seedFeedArticle } from "@smarternews/core/testing";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { back, failPaths, gate, makeServer, renderApp, type TestServer } from "../testing/harness.tsx";
+import { back, failPaths, gate, makeServer, openViewGroup, renderApp, switchView, viewButton, viewInUse, viewItems, type TestServer } from "../testing/harness.tsx";
 import { intersect, intersectionOptions, setFontSize } from "../testing/setup.ts";
 
 const MINUTE = 60_000;
@@ -95,6 +95,51 @@ describe("the list that opens first", () => {
     expect(buttons).toHaveClass("flex-wrap");
     expect(buttons).not.toHaveClass("shrink-0");
   });
+
+  it("keeps the header to one row: short words on the buttons, their names in full, and no row below for a list without actions of its own", async () => {
+    const server = makeServer();
+    articles(server, server.category().id, [{ title: "One" }]);
+    renderApp({ server });
+    const heading = await screen.findByRole("heading", { level: 1, name: "未読" });
+
+    // The words shown are short; the name read out and shown on hover says the action in full.
+    const markAll = await screen.findByRole("button", { name: "すべて既読にする" });
+    expect(markAll).toHaveTextContent(/^すべて既読$/);
+    expect(markAll).toHaveAttribute("title", "すべて既読にする");
+    const refresh = screen.getByRole("button", { name: "読み直す" });
+    expect(refresh).toHaveTextContent("");
+    expect(refresh).toHaveAttribute("title", "読み直す");
+    expect(refresh.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    // The menu is the last of the buttons beside the name.
+    expect(refresh.parentElement!.lastElementChild).toContainElement(viewButton());
+    expect(viewInUse()).toBe("並び順：新しい順、形式：標準");
+    // 未読 has nothing of its own: the row below the name holds nothing, and is hidden.
+    const below = heading.parentElement!.nextElementSibling!;
+    expect(below).toBeEmptyDOMElement();
+    expect(below).toHaveClass("empty:hidden");
+    expect(list().querySelector("[data-list-narrowed]")).toBeNull();
+  });
+
+  it("says below the name that only importance four and above is shown, and shows the rest again from there", async () => {
+    const server = makeServer();
+    articles(server, server.category().id, [{ title: "Routine", importance: 3 }, { title: "Urgent", importance: 5 }]);
+    const { user, path } = renderApp({ server });
+    await screen.findByRole("link", { name: /Routine/ });
+    expect(viewItems()).toEqual(["新しい順", "古い順", "関連度順", "標準", "タイトルのみ", "展開", "重要度4以上だけ"]);
+
+    await switchView(user, "重要度4以上だけ");
+    await waitFor(() => expect(rowTitles()).toEqual(["Urgent"]));
+    const note = list().querySelector<HTMLElement>("[data-list-narrowed]")!;
+    expect(note).toHaveTextContent("重要度4以上だけを表示しています");
+    expect(viewInUse()).toBe("並び順：新しい順、形式：標準、重要度4以上だけ");
+    expect(within(await openViewGroup(user, "表示する記事")).getByRole("menuitemcheckbox", { name: "重要度4以上だけ" })).toHaveAttribute("aria-checked", "true");
+    await user.keyboard("{Escape}");
+
+    await user.click(within(note).getByRole("button", { name: "絞り込みを解除" }));
+    await waitFor(() => expect(rowTitles()).toEqual(["Urgent", "Routine"]));
+    expect(path()).toBe("/unread");
+    expect(list().querySelector("[data-list-narrowed]")).toBeNull();
+  });
 });
 
 describe("choosing a view", () => {
@@ -124,7 +169,7 @@ describe("choosing a view", () => {
     const { user, path } = renderApp({ server, route: "/c/security" });
     await screen.findByRole("link", { name: /A unread/ });
 
-    await user.click(screen.getByRole("checkbox", { name: "既読も表示" }));
+    await switchView(user, "既読も表示");
 
     await waitFor(() => expect(rowTitles()).toEqual(["A starred", "A read", "A unread"]));
     expect(path()).toBe("/c/security?read=1");
@@ -326,7 +371,7 @@ describe("narrowing and paging", () => {
     const { user, path } = renderApp({ server });
     await screen.findByRole("link", { name: /Urgent/ });
 
-    await user.click(screen.getByRole("checkbox", { name: "重要度4以上だけ" }));
+    await switchView(user, "重要度4以上だけ");
 
     await waitFor(() => expect(rowTitles()).toEqual(["Urgent", "Notable B", "Notable A"]));
     expect(path()).toBe("/unread?min=4");
@@ -342,7 +387,7 @@ describe("narrowing and paging", () => {
     await user.click(screen.getByRole("button", { name: "絞り込みを外す" }));
 
     expect(await screen.findByRole("link", { name: /Routine/ })).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "重要度4以上だけ" })).not.toBeChecked();
+    expect(viewInUse()).not.toContain("重要度4以上だけ");
     expect(path()).toBe("/c/security");
   });
 
@@ -1911,6 +1956,34 @@ describe("misses", () => {
     expect(screen.getByRole("button", { name: "外れの印を付ける" })).toHaveAttribute("aria-pressed", "false");
   });
 
+  it("leads from the toast to the editor of the article's topic", async () => {
+    const server = makeServer();
+    const category = server.category();
+    const topic = createTopic(server.db, category.id, { text: "ransomware" }, server.clock);
+    const id = server.article(category.id, { title: "Off topic", topicIds: [topic.id] });
+    const { user, path } = renderApp({ server, route: `/all/${id}` });
+
+    await user.click(await screen.findByRole("button", { name: "外れの印を付ける" }));
+    const status = (await screen.findByText(/^外れの印を付け/, { selector: '[role="status"] > span' })).closest<HTMLElement>('[role="status"]')!;
+    expect(within(status).getByRole("button", { name: "取り消す" })).toBeInTheDocument();
+    await user.click(within(status).getByRole("button", { name: "トピックを見直す" }));
+
+    await waitFor(() => expect(path()).toBe(`/settings/categories/${category.id}`));
+    expect(await screen.findByLabelText("トピックの文章")).toHaveValue("ransomware");
+    expect(missed(server, id)).toBe(true);
+  });
+
+  it("offers no way to a topic for an article whose topics are gone", async () => {
+    const server = makeServer();
+    const id = server.article(server.category().id, { title: "Off topic", topicIds: [] });
+    const { user } = renderApp({ server, route: `/all/${id}` });
+
+    await user.click(await screen.findByRole("button", { name: "外れの印を付ける" }));
+
+    const status = (await screen.findByText(/^外れの印を付け/, { selector: '[role="status"] > span' })).closest<HTMLElement>('[role="status"]')!;
+    expect(within(status).queryByRole("button", { name: "トピックを見直す" })).not.toBeInTheDocument();
+  });
+
   it("takes only the mark away when pressed again, and leaves the article read", async () => {
     const server = makeServer();
     const id = server.article(server.category().id, { title: "Off topic" });
@@ -2482,7 +2555,7 @@ describe("events", () => {
     const { user } = renderApp({ server, route: "/c/local-events" });
     await within(await screen.findByRole("region", { name: "イベントの一覧" })).findByRole("link", { name: /Morning class/ });
     expect(within(eventList()).queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(within(eventList()).queryByRole("button", { name: /^並び順/ })).not.toBeInTheDocument();
+    expect(viewItems()).not.toContain("古い順");
 
     await user.click(within(eventList()).getByRole("button", { name: "すべて既読にする" }));
 
@@ -2649,8 +2722,8 @@ describe("the recently read articles", () => {
     await within(list()).findByRole("link", { name: /Article A/ });
 
     expect(screen.queryByRole("button", { name: "すべて既読にする" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: "既読も表示" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: "重要度4以上だけ" })).not.toBeInTheDocument();
+    expect(viewItems()).not.toContain("既読も表示");
+    expect(viewItems()).not.toContain("重要度4以上だけ");
     expect(screen.getByRole("button", { name: "読み直す" })).toBeInTheDocument();
   });
 
@@ -2872,12 +2945,12 @@ describe("keys on the list and the article", () => {
 
     await user.keyboard("u");
     expect(await screen.findByRole("link", { name: /A read/ })).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "既読も表示" })).toBeChecked();
+    expect(viewInUse()).toContain("既読も表示");
     expect(path()).toBe("/c/security?read=1");
 
     await user.keyboard("u");
     await waitFor(() => expect(rowTitles()).toEqual(["A unread"]));
-    expect(screen.getByRole("checkbox", { name: "既読も表示" })).not.toBeChecked();
+    expect(viewInUse()).not.toContain("既読も表示");
   });
 
   it("changes nothing with u in the unread list, which has no such toggle", async () => {
@@ -3010,13 +3083,19 @@ describe("Space through the article", () => {
     expect(path()).toBe(`/all/${newer}`);
   });
 
-  it("leaves Space to a checkbox above the list, which it ticks, and scrolls nothing", async () => {
+  it("leaves Space to the button of the menu above the list, which it opens, and scrolls nothing", async () => {
     const { server, newer } = seeded();
     const { user, path } = renderApp({ server, route: `/unread/${newer}` });
     await screen.findByRole("heading", { level: 2, name: "Newer story" });
     const pane = layOut(2000);
 
-    screen.getByRole("checkbox", { name: "重要度4以上だけ" }).focus();
+    viewButton()!.focus();
+    await user.keyboard(" ");
+
+    // Space again chooses the item the menu opened on: the order in use, so nothing changes.
+    expect(await screen.findByRole("menu", { name: "表示" })).toBeInTheDocument();
+    await user.keyboard("{ArrowUp}");
+    expect(screen.getByRole("menuitemcheckbox", { name: "重要度4以上だけ" })).toHaveFocus();
     await user.keyboard(" ");
 
     await waitFor(() => expect(path()).toBe(`/unread/${newer}?min=4`));
@@ -3044,15 +3123,15 @@ describe("Space through the article", () => {
     expect(getArticle(server.db, newer)).toMatchObject({ starred: false, isRead: true });
   });
 
-  it("moves with j after a click on a checkbox above the list", async () => {
+  it("moves with j after a switch in the menu above the list", async () => {
     const server = makeServer();
     const category = server.category("Security");
     const [older, newer] = articles(server, category.id, [{ title: "Older story" }, { title: "Newer story" }]);
     const { user, path } = renderApp({ server, route: `/c/security/${newer}` });
     await screen.findByRole("heading", { level: 2, name: "Newer story" });
 
-    await user.click(screen.getByRole("checkbox", { name: "既読も表示" }));
-    expect(screen.getByRole("checkbox", { name: "既読も表示" })).toHaveFocus();
+    await switchView(user, "既読も表示");
+    expect(viewButton()).toHaveFocus();
     await user.keyboard("j");
 
     await waitFor(() => expect(path()).toMatch(new RegExp(`^/c/security/${older}`)));
@@ -3132,7 +3211,7 @@ describe("the browser's history while moving with keys", () => {
 });
 
 describe("the order of a list", () => {
-  const sortButton = () => within(list()).getByRole("button", { name: /^並び順/ });
+  const sortButton = () => viewButton()!;
 
   /** Tools holds three generated articles a minute apart and a feed with two older articles. */
   function seeded() {
@@ -3150,8 +3229,7 @@ describe("the order of a list", () => {
     renderApp({ server, route: `/f/${blog.id}` });
     await screen.findByRole("link", { name: /Blog new/ });
 
-    expect(sortButton()).toHaveAccessibleName("並び順：新しい順");
-    expect(sortButton()).toHaveTextContent("新しい順");
+    expect(viewInUse()).toContain("並び順：新しい順");
     expect(sortButton()).toHaveAttribute("aria-expanded", "false");
     expect(rowTitles()).toEqual(["Blog new", "Blog old"]);
   });
@@ -3164,7 +3242,7 @@ describe("the order of a list", () => {
     expect(rowTitles()).toEqual(["Third", "Second", "First", "Blog new", "Blog old"]);
 
     await user.click(sortButton());
-    const menu = screen.getByRole("menu", { name: "並び順" });
+    const menu = screen.getByRole("group", { name: "並び順" });
     expect(within(menu).getAllByRole("menuitemradio").map((item) => [item.textContent, item.getAttribute("aria-checked")])).toEqual([
       ["✓新しい順", "true"],
       ["古い順", "false"],
@@ -3173,7 +3251,7 @@ describe("the order of a list", () => {
     await user.click(within(menu).getByRole("menuitemradio", { name: "古い順" }));
 
     await waitFor(() => expect(rowTitles()).toEqual(["Blog old", "Blog new", "First", "Second", "Third"]));
-    expect(sortButton()).toHaveAccessibleName("並び順：古い順");
+    expect(viewInUse()).toContain("並び順：古い順");
     expect(screen.getByRole("heading", { level: 2, name: "Second" })).toBeInTheDocument();
     await waitFor(() => expect(listListViews(server.db).items).toEqual([{ key: `category-${tools.id}`, sort: "oldest", format: "standard" }]));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
@@ -3189,10 +3267,10 @@ describe("the order of a list", () => {
     const rowsBefore = within(list()).getAllByRole("link").map((row) => row.textContent);
 
     await user.click(sortButton());
-    await user.click(within(screen.getByRole("menu", { name: "並び順" })).getByRole("menuitemradio", { name: "関連度順" }));
+    await user.click(within(screen.getByRole("group", { name: "並び順" })).getByRole("menuitemradio", { name: "関連度順" }));
 
     await waitFor(() => expect(rowTitles()).toEqual(["First", "Third", "Second", "Blog old", "Blog new"]));
-    expect(sortButton()).toHaveAccessibleName("並び順：関連度順");
+    expect(viewInUse()).toContain("並び順：関連度順");
     await waitFor(() => expect(listListViews(server.db).items).toEqual([{ key: `category-${tools.id}`, sort: "relevance", format: "standard" }]));
     // The rows read as they did: the same texts, in another order.
     expect(within(list()).getAllByRole("link").map((row) => row.textContent).sort()).toEqual([...rowsBefore].sort());
@@ -3205,7 +3283,7 @@ describe("the order of a list", () => {
 
     sortButton().focus();
     await user.keyboard("{Enter}");
-    const menu = await screen.findByRole("menu", { name: "並び順" });
+    const menu = await screen.findByRole("group", { name: "並び順" });
     expect(within(menu).getByRole("menuitemradio", { name: "新しい順" })).toHaveFocus();
     await user.keyboard("{ArrowDown}");
     expect(within(menu).getByRole("menuitemradio", { name: "古い順" })).toHaveFocus();
@@ -3216,10 +3294,10 @@ describe("the order of a list", () => {
     expect(getArticle(server.db, ids[0]!).isRead).toBe(false);
 
     await user.keyboard("{Enter}");
-    await screen.findByRole("menu", { name: "並び順" });
+    await screen.findByRole("group", { name: "並び順" });
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(sortButton()).toHaveAccessibleName("並び順：古い順");
+    expect(viewInUse()).toContain("並び順：古い順");
   });
 
   it("is offered neither for an event category nor for the recently read articles", async () => {
@@ -3234,11 +3312,11 @@ describe("the order of a list", () => {
     setArticleFlags(server.db, read, { isRead: true }, server.clock().toISOString());
     const { user } = renderApp({ server, route: "/c/local-events" });
     await screen.findByRole("link", { name: /Morning class/ });
-    expect(screen.queryByRole("button", { name: /^並び順/ })).not.toBeInTheDocument();
+    expect(viewItems()).not.toContain("古い順");
 
     await user.click(within(nav()).getByRole("link", { name: /最近読んだ記事/ }));
     await within(list()).findByRole("link", { name: /Read one/ });
-    expect(screen.queryByRole("button", { name: /^並び順/ })).not.toBeInTheDocument();
+    expect(viewItems()).not.toContain("古い順");
   });
 
   it("opens an entry in the order stored for it, whichever app stored it, and keeps it when the read articles are added", async () => {
@@ -3251,11 +3329,11 @@ describe("the order of a list", () => {
 
     await user.click(within(nav()).getByRole("link", { name: /^Tools/ }));
     await waitFor(() => expect(rowTitles()).toEqual(["Blog old", "Blog new", "First", "Third"]));
-    expect(sortButton()).toHaveAccessibleName("並び順：古い順");
+    expect(viewInUse()).toContain("並び順：古い順");
 
-    await user.click(screen.getByRole("checkbox", { name: "既読も表示" }));
+    await switchView(user, "既読も表示");
     await waitFor(() => expect(rowTitles()).toEqual(["Blog old", "Blog new", "First", "Second", "Third"]));
-    expect(sortButton()).toHaveAccessibleName("並び順：古い順");
+    expect(viewInUse()).toContain("並び順：古い順");
   });
 
   it("moves with j to the next older article", async () => {
@@ -3325,7 +3403,7 @@ describe("the order of a list", () => {
     await user.click(screen.getByRole("menuitemradio", { name: "古い順" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("並び順を保存できませんでした");
-    expect(sortButton()).toHaveAccessibleName("並び順：新しい順");
+    expect(viewInUse()).toContain("並び順：新しい順");
     offline = false;
     await waitFor(() => expect(rowTitles()).toEqual(["Third", "Second", "First", "Blog new", "Blog old"]));
     expect(listListViews(server.db).items).toEqual([]);
@@ -3340,7 +3418,7 @@ describe("the order of a list", () => {
     const { user } = renderApp({ server, route: "/c/tools" });
     await screen.findByRole("link", { name: /Third/ });
     await user.click(sortButton());
-    expect(within(screen.getByRole("menu", { name: "並び順" })).getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
+    expect(within(screen.getByRole("group", { name: "並び順" })).getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
       "✓新しい順",
       "古い順",
       "関連度順",
@@ -3350,12 +3428,12 @@ describe("the order of a list", () => {
     await user.click(within(nav()).getByRole("link", { name: /スター/ }));
     await waitFor(() => expect(rowTitles()).toEqual(["Third", "First"]));
     await user.click(sortButton());
-    const menu = screen.getByRole("menu", { name: "並び順" });
+    const menu = screen.getByRole("group", { name: "並び順" });
     expect(within(menu).getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual(["✓新しい順", "古い順", "関連度順", "スターを付けた順"]);
     await user.click(within(menu).getByRole("menuitemradio", { name: "スターを付けた順" }));
 
     await waitFor(() => expect(rowTitles()).toEqual(["First", "Third"]));
-    expect(sortButton()).toHaveAccessibleName("並び順：スターを付けた順");
+    expect(viewInUse()).toContain("並び順：スターを付けた順");
     await waitFor(() => expect(listListViews(server.db).items).toEqual([{ key: "starred", sort: "starred", format: "standard" }]));
     void tools;
   });
@@ -3369,7 +3447,7 @@ describe("the order of a list", () => {
     renderApp({ server, route: "/starred" });
 
     await waitFor(() => expect(rowTitles()).toEqual(["First", "Third"]));
-    expect(sortButton()).toHaveAccessibleName("並び順：スターを付けた順");
+    expect(viewInUse()).toContain("並び順：スターを付けた順");
   });
 });
 

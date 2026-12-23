@@ -59,6 +59,7 @@ import {
   topicStatsSchema,
   siteStatsSchema,
   blockedSiteSchema,
+  topicMissesSchema,
   topicVersionSchema,
   categoryVersionSchema,
   topicTrialSchema,
@@ -135,6 +136,7 @@ import {
   type SiteStats,
   type BlockedSite,
   type TopicUpdate,
+  type TopicMisses,
   type TopicVersion,
   type CategoryVersion,
   type TopicRewriteResult,
@@ -296,6 +298,8 @@ export function createApi(options: ApiOptions) {
     updateTopic: (id: number, patch: TopicUpdate): Promise<Topic> => json(topicSchema, `/topics/${id}`, body("PATCH", patch)),
     /** Has the topic interpreted again before the next run of its category. */
     interpretTopic: (id: number): Promise<Topic> => json(topicSchema, `/topics/${id}/interpret`, { method: "POST" }),
+    /** The misses of the topic that its next interpretation reads, newest first. */
+    topicMisses: (id: number): Promise<TopicMisses> => json(topicMissesSchema, `/topics/${id}/misses`),
     /** Puts the topic's web search by the model, cut to once a day, back to every run. */
     restoreLlmSearch: (id: number): Promise<Topic> => json(topicSchema, `/topics/${id}/llm-search/restore`, { method: "POST" }),
     deleteTopic: async (id: number): Promise<void> => void (await request(`/topics/${id}`, { method: "DELETE" })),

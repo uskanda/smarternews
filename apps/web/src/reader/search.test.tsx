@@ -2,7 +2,7 @@ import { getArticle, saveTranslatedTitle, setArticleFlags, updateListView } from
 import { seedFeed, seedFeedArticle } from "@smarternews/core/testing";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { makeServer, renderApp, type TestServer } from "../testing/harness.tsx";
+import { makeServer, renderApp, viewButton, viewInUse, type TestServer } from "../testing/harness.tsx";
 
 const MINUTE = 60_000;
 const nav = () => screen.getByRole("navigation", { name: "項目" });
@@ -364,13 +364,13 @@ describe("the results and the order of a list", () => {
     updateListView(server.db, `category-${a.id}`, { sort: "oldest" });
     const { user } = renderApp({ server, route: `/c/${a.slug}` });
     await waitFor(() => expect(rowTitles()).toEqual(["電池の古い話", "News of the day"]));
-    expect(within(list()).getByRole("button", { name: "並び順：古い順" })).toBeInTheDocument();
+    expect(viewInUse()).toContain("並び順：古い順");
 
     await user.type(box(), "電池{Enter}");
 
     await screen.findByRole("heading", { level: 1, name: "「電池」の検索結果" });
     await waitFor(() => expect(rowTitles()).toEqual(["News of the day", "電池の既読の話", "電池の古い話"]));
-    expect(within(list()).queryByRole("button", { name: /^並び順/ })).not.toBeInTheDocument();
+    expect(viewButton()).toBeNull();
   });
 });
 

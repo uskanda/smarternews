@@ -49,6 +49,16 @@ export function StarMark() {
   );
 }
 
+/** Two arrows in a circle, as large as the text beside them: reading the list again. The button names it. */
+export function RefreshIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M13.5 8a5.5 5.5 0 0 1-9.6 3.7M2.5 8a5.5 5.5 0 0 1 9.6-3.7" />
+      <path d="M12.5 1.75v2.75H9.75M3.5 14.25V11.5h2.75" />
+    </svg>
+  );
+}
+
 const INPUT =
   "w-full rounded-md border border-outline-strong bg-surface px-sm py-xs type-body-md text-on-surface aria-invalid:border-error read-only:border-outline read-only:text-on-surface-muted";
 

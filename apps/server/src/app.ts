@@ -15,6 +15,7 @@ import {
   attentionDismissalSchema,
   dismissAttention,
   listAttention,
+  listTopicMisses,
   listMentionArticles,
   mentionArticlesQuerySchema,
   articleUpdateSchema,
@@ -365,6 +366,7 @@ export function createApp(deps: AppDeps): Hono {
     return c.body(null, 204);
   });
   api.post("/topics/:id/interpret", (c) => c.json(requestInterpretation(db, idParam(c, "topic"))));
+  api.get("/topics/:id/misses", (c) => c.json(listTopicMisses(db, idParam(c, "topic"), clock().toISOString())));
   api.post("/topics/:id/llm-search/restore", (c) => {
     const id = idParam(c, "topic");
     restoreLlmSearch(db, id, clock);

@@ -199,6 +199,26 @@ export const topicUpdateSchema = z.object({
 });
 export type TopicUpdate = z.infer<typeof topicUpdateSchema>;
 
+/**
+ * The misses of a topic that its next interpretation reads, newest first: those marked within the last 90 days, 20
+ * at most.
+ */
+export const topicMissesSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.number().int(),
+      /** The article the miss was marked on. Null once the article was deleted. */
+      articleId: z.number().int().nullable(),
+      /** The article's title as it was when the miss was marked. */
+      title: z.string(),
+      markedAt: z.string(),
+      /** Whether the miss was marked after the topic's last interpretation, so that the criteria do not know it yet. */
+      sinceInterpretation: z.boolean(),
+    }),
+  ),
+});
+export type TopicMisses = z.infer<typeof topicMissesSchema>;
+
 /** What made a version of a topic: its creation, an edit, an interpretation, a settings file, or going back to a version. */
 export const topicVersionTriggerSchema = z.enum(["created", "edited", "interpreted", "settings-file", "restored"]);
 export type TopicVersionTrigger = z.infer<typeof topicVersionTriggerSchema>;
@@ -1550,9 +1570,10 @@ export type Candidate = z.infer<typeof candidateSchema>;
 /**
  * What an attention item points out: a category whose latest scheduled run failed with no retry left or stopped
  * at a limit, a topic a run could not interpret, a search that found nothing three times in a row, a topic
- * without an article for 14 days, and Google News redirect links that three runs in a row could not resolve.
+ * without an article for 14 days, Google News redirect links that three runs in a row could not resolve, and a
+ * topic with three misses or more that its criteria have not taken in yet.
  */
-export const attentionKindSchema = z.enum(["run-failed", "uninterpreted", "empty-search", "no-adoption", "google-unresolved"]);
+export const attentionKindSchema = z.enum(["run-failed", "uninterpreted", "empty-search", "no-adoption", "google-unresolved", "misses"]);
 export type AttentionKind = z.infer<typeof attentionKindSchema>;
 
 /** One thing the runs went through that the user should look at. The fields that do not fit its kind are null. */
@@ -1573,9 +1594,12 @@ export const attentionItemSchema = z.object({
   query: z.string().nullable(),
   /**
    * When the state began: the end of the failed run, the first search that found nothing, the last time an
-   * article of the topic was written (null when none ever was), the first run that resolved no link.
+   * article of the topic was written (null when none ever was), the first run that resolved no link, the third
+   * miss marked after the topic's last interpretation.
    */
   since: z.string().nullable(),
+  /** How many misses of the topic were marked after its last interpretation, for the kind "misses". */
+  misses: z.number().int().nullable(),
 });
 export type AttentionItem = z.infer<typeof attentionItemSchema>;
 

@@ -382,7 +382,9 @@ curl -s -X PATCH -H "Authorization: Bearer $TOKEN" -H "Content-Type: application
   -d '{"missed":true}' "$API/api/v1/articles/1"
 ```
 
-The server keeps each miss with the article's title and topics as they were when it was marked. The record stays when the article is deleted, and a miss does not keep the article from being deleted. Deleting a topic takes it off the misses; deleting a category deletes its misses. When a topic is interpreted, at the start of a run after it was created, after its text changed, or after `POST /api/v1/topics/:id/interpret`, the interpret task also reads the titles of the topic's misses of the last 90 days, the newest 20 at most, and writes into the criteria what to leave out. A miss never makes a topic be interpreted again by itself.
+The server keeps each miss with the article's title and topics as they were when it was marked. The record stays when the article is deleted, and a miss does not keep the article from being deleted. Deleting a topic takes it off the misses; deleting a category deletes its misses. When a topic is interpreted, at the start of a run after it was created, after its text changed, or after `POST /api/v1/topics/:id/interpret`, the interpret task also reads the titles of the topic's misses of the last 90 days, the newest 20 at most, and writes into the criteria what to leave out. A miss never makes a topic be interpreted again by itself; three of them make an [attention item](#attention) that leads to the topic.
+
+`GET /api/v1/topics/:id/misses` answers `{ items }`, the misses the topic's next interpretation reads, newest first. Each has `id`, `title`, `markedAt`, `articleId` (`null` once the article was deleted) and `sinceInterpretation`, `false` for a miss marked before the topic's last interpretation, which its criteria already took in.
 
 A run writes no follow-up to an article marked as a miss: see [Stopped follow-ups](#stopped-follow-ups).
 
@@ -991,10 +993,11 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 | `empty-search` | A news search (one engine and one query of a topic) returned nothing in its last three attempts, or a topic's web search by the model found no new candidate in its last three and is cut to once a day. Attempts that failed are left out |
 | `no-adoption` | An enabled topic, made at least 14 days ago, has had no article written or updated in the last 14 days |
 | `google-unresolved` | The last three runs that tried to resolve Google News redirect links resolved none |
+| `misses` | An enabled, interpreted topic has three [misses](#misses) or more marked after its last interpretation. A topic waiting to be interpreted is left out |
 
-An item has `kind`, `key`, and the fields that fit its kind: `categoryId`, `categoryName`, `topicId`, `topicText`, `runId`, `runStatus`, `source` (`news-search` or `llm-search`), `engine`, `query` and `since`, the time the state began. The other fields are `null`.
+An item has `kind`, `key`, and the fields that fit its kind: `categoryId`, `categoryName`, `topicId`, `topicText`, `runId`, `runStatus`, `source` (`news-search` or `llm-search`), `engine`, `query`, `since`, the time the state began, and `misses`, how many misses of the topic were marked after its last interpretation. The other fields are `null`.
 
-The `key` names the kind, the target and what set the item off: the failed run, or the first of the searches that found nothing, for example. A dismissed item stays hidden while that holds, and comes back when something new sets it off. Dismissing the same key again is not an error. Dismissals, and the record of each search behind `empty-search` and `google-unresolved`, are deleted after 30 days.
+The `key` names the kind, the target and what set the item off: the failed run, the first of the searches that found nothing, or the third miss after the topic's last interpretation, for example. So a dismissed `misses` item stays hidden while more misses are marked, and comes back when three gather after the next interpretation. A dismissed item stays hidden while that holds, and comes back when something new sets it off. Dismissing the same key again is not an error. Dismissals, and the record of each search behind `empty-search` and `google-unresolved`, are deleted after 30 days.
 
 ## Digests
 
