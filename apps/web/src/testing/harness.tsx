@@ -1,7 +1,7 @@
 import { updateSettings } from "@smarternews/core";
 import { API_TOKEN, testServer } from "@smarternews/server/testing";
-import { act, render } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { App } from "../App.tsx";
 import { setViewport } from "./setup.ts";
 
@@ -210,4 +210,43 @@ interface Hold {
   match: (request: string) => boolean;
   held: number;
   gate: Promise<void>;
+}
+
+// ---- the menu of a list's header: its order, its format and the switches on which articles it shows ---------
+
+/** The button that opens the menu, or null where the list has none of its settings. */
+export function viewButton(): HTMLElement | null {
+  const list = screen.queryByRole("region", { name: "記事の一覧" });
+  return list ? within(list).queryByRole("button", { name: "表示" }) : null;
+}
+
+/** The settings in use, as the button says them on hover: "並び順：新しい順、形式：標準、既読も表示". */
+export function viewInUse(): string {
+  return viewButton()?.title ?? "";
+}
+
+/** What the menu offers, by the names of its items; nothing where the list has no menu. It is closed again. */
+export function viewItems(): string[] {
+  const button = viewButton();
+  if (!button) return [];
+  fireEvent.click(button);
+  const names = [...screen.getByRole("menu", { name: "表示" }).querySelectorAll("[role^=menuitem]")].map((item) => (item.textContent ?? "").replace("✓", ""));
+  fireEvent.click(button);
+  return names;
+}
+
+/** Opens the menu and returns one of its groups: "並び順", "形式" or "表示する記事". */
+export async function openViewGroup(user: UserEvent, group: string): Promise<HTMLElement> {
+  await user.click(viewButton()!);
+  return within(screen.getByRole("menu", { name: "表示" })).getByRole("group", { name: group });
+}
+
+/** Chooses an order or a format in the menu. */
+export async function chooseView(user: UserEvent, group: "並び順" | "形式", item: string): Promise<void> {
+  await user.click(within(await openViewGroup(user, group)).getByRole("menuitemradio", { name: item }));
+}
+
+/** Turns a switch of the menu to the other side: "既読も表示" or "重要度4以上だけ". */
+export async function switchView(user: UserEvent, label: string): Promise<void> {
+  await user.click(within(await openViewGroup(user, "表示する記事")).getByRole("menuitemcheckbox", { name: label }));
 }

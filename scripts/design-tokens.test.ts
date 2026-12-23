@@ -105,9 +105,9 @@ describe("renderTokens", () => {
     expect(relative).toContain("letter-spacing: 0.02em;");
   });
 
-  it("gives the drawer the width of the navigation pane in rem", () => {
-    expect(css).toContain("--spacing-drawer: 12.5rem;");
-    expect(renderTokens(DESIGN.replace("  nav: 200px\n", ""))).not.toContain("--spacing-drawer");
+  it("gives the drawer the largest width of the navigation pane in rem", () => {
+    expect(renderTokens(DESIGN.replace("  nav: 200px\n", "  nav: 200px\n  nav-max: 400px\n"))).toContain("--spacing-drawer: 25rem;");
+    expect(css).not.toContain("--spacing-drawer");
   });
 
   it("declares spacing and radius under Tailwind's names", () => {
