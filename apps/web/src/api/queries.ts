@@ -526,8 +526,12 @@ export function useArticleFlags(onFailed: (change: ArticleFlagChange) => void) {
         if (state.lines.get(variables.id) === context.line) state.lines.delete(variables.id);
       }
       markStale(["counts"]);
-      // A miss changes how many misses a topic has had since its interpretation.
-      if (variables.missed !== undefined) markStale(["topics"]);
+      // A miss changes how many misses a topic has had since its interpretation; three make an attention item.
+      if (variables.missed !== undefined) {
+        markStale(["topics"]);
+        markStale(["topic-misses"]);
+        markStale(["attention"]);
+      }
       // Misses and stars are counted in the stats of the topics and of the sites.
       if (variables.missed !== undefined || variables.starred !== undefined) {
         markStale(["topic-stats"]);
@@ -571,6 +575,12 @@ export function useSiteStats(categoryId: number) {
 }
 
 /** The versions of a topic, newest first. Stale once the topic is saved or goes back to a version. */
+/** The misses of a topic that its next interpretation reads. Asked for only while they are shown. */
+export function useTopicMisses(topicId: number, enabled: boolean) {
+  const { api } = useApp();
+  return useQuery({ queryKey: ["topic-misses", topicId], queryFn: () => api.topicMisses(topicId), enabled });
+}
+
 export function useTopicVersions(topicId: number) {
   const { api } = useApp();
   return useQuery({ queryKey: ["topic-versions", topicId], queryFn: () => api.topicVersions(topicId) });
