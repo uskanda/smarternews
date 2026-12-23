@@ -150,4 +150,59 @@ describe("the digests API", () => {
     expect(xml).not.toContain("What happened.");
     expect((await s.get(`/rss/digests.xml?token=${FEED_TOKEN}`, null)).status).toBe(404);
   });
+
+  it("records when a digest was first opened", async () => {
+    const s = testServer("2026-03-01T06:00:00.000Z", { digest: answer });
+    s.article(s.category("Security").id, { title: "Morning story" });
+    s.clock.set("2026-03-01T07:00:00.000Z");
+    s.digests.buildNow();
+    await s.digests.idle();
+    const [digest] = (await (await s.get("/api/v1/digests")).json()).items;
+    expect(digest.openedAt).toBeNull();
+
+    s.clock.set("2026-03-01T08:00:00.000Z");
+    const opened = await s.post(`/api/v1/digests/${digest.id}/open`);
+    expect(opened.status).toBe(200);
+    expect(await opened.json()).toEqual({ openedAt: "2026-03-01T08:00:00.000Z" });
+    s.clock.set("2026-03-01T09:00:00.000Z");
+    expect(await (await s.post(`/api/v1/digests/${digest.id}/open`)).json()).toEqual({ openedAt: "2026-03-01T08:00:00.000Z" });
+    expect((await (await s.get(`/api/v1/digests/${digest.id}`)).json()).openedAt).toBe("2026-03-01T08:00:00.000Z");
+    expect((await s.post("/api/v1/digests/999/open")).status).toBe(404);
+  });
+
+  it("marks the unread articles of a digest's period as read, which marking unread undoes", async () => {
+    const s = testServer("2026-03-01T06:00:00.000Z", { digest: answer });
+    const security = s.category("Security");
+    const morning = s.article(security.id, { title: "Morning story" });
+    s.clock.set("2026-03-01T07:00:00.000Z");
+    s.digests.buildNow();
+    await s.digests.idle();
+    s.clock.set("2026-03-01T08:00:00.000Z");
+    const later = s.article(security.id, { title: "After the digest" });
+    const [digest] = (await (await s.get("/api/v1/digests")).json()).items;
+
+    const marked = await s.post(`/api/v1/digests/${digest.id}/mark-read`);
+    expect(marked.status).toBe(200);
+    expect(await marked.json()).toEqual({ updated: 1, ids: [morning] });
+    expect((await (await s.get("/api/v1/articles?unread=true")).json()).items.map((item: { id: number }) => item.id)).toEqual([later]);
+    expect(await (await s.post(`/api/v1/digests/${digest.id}/mark-read`)).json()).toEqual({ updated: 0, ids: [] });
+
+    await s.post("/api/v1/articles/mark-unread", { ids: [morning] });
+    expect((await (await s.get("/api/v1/counts")).json()).unread).toBe(2);
+    expect((await s.post("/api/v1/digests/999/mark-read")).status).toBe(404);
+  });
+
+  it("refuses to mark a period as read for a digest made of a list", async () => {
+    const s = testServer("2026-03-01T06:00:00.000Z", { digest: answer });
+    const story = s.article(s.category("Security").id, { title: "Starred story" });
+    await s.patch(`/api/v1/articles/${story}`, { starred: true });
+    await s.post("/api/v1/digests", { target: { type: "starred" } });
+    await s.digests.idle();
+    const [digest] = (await (await s.get("/api/v1/digests")).json()).items;
+    expect(digest.trigger).toBe("list");
+
+    const response = await s.post(`/api/v1/digests/${digest.id}/mark-read`);
+    expect(response.status).toBe(400);
+    expect((await (await s.get("/api/v1/counts")).json()).unread).toBe(1);
+  });
 });

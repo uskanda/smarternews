@@ -17,7 +17,7 @@ import {
 } from "@smarternews/client";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { useArticle, useAttention, useCategories, useCounts, useFeeds, useProviders, useSavedSearches } from "../api/queries.ts";
+import { useArticle, useAttention, useCategories, useCounts, useFeeds, useLatestDigest, useProviders, useSavedSearches } from "../api/queries.ts";
 import { useApp } from "../app/context.ts";
 import { unfold, useCollapsed } from "../lib/collapsed.ts";
 import { useFetchAllCompletion, useFetchAllFeedsNow } from "../lib/fetch-now.ts";
@@ -128,11 +128,14 @@ function NavItem({
   label,
   count,
   attention,
+  fresh = false,
   onNavigate,
 }: {
   to: string;
   label: string;
   count?: number;
+  /** True while there is something behind the entry that was never opened: said beside the name as "新着". */
+  fresh?: boolean;
   /** The attention items not yet dismissed, shown in the warning colour and read out as what they are. */
   attention?: number;
   onNavigate?: () => void;
@@ -141,6 +144,13 @@ function NavItem({
     <NavLink to={to} onClick={onNavigate} className={({ isActive }) => `${ITEM} ${isActive ? "bg-selected font-semibold" : ""}`}>
       <span className="min-w-0 truncate">{label}</span>
       {count ? <span className="tabular-nums text-on-surface-muted">{count}</span> : null}
+      {fresh ? (
+        <>
+          {/* Read out apart from the name: the two would otherwise run together as one word. */}
+          <span className="sr-only">、</span>
+          <span className="shrink-0 type-label-sm text-primary">新着</span>
+        </>
+      ) : null}
       {attention ? (
         <>
           {/* Read out apart from the name, and as what the number counts. */}
@@ -279,6 +289,9 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
   const { shown: model, pathOf: pathOfTarget, failed } = useNavModels();
   const feeds = useFeeds().data;
   const attention = useAttention().data?.count ?? 0;
+  // The latest digest of a period that no screen has shown in full yet.
+  const latestDigest = useLatestDigest().data;
+  const freshDigest = latestDigest != null && latestDigest.openedAt === null;
   const collapsed = useCollapsed();
   const { pathname } = useLocation();
   const pathOf = (entry: NavEntry) => pathOfTarget(entry.target) ?? "/unread";
@@ -329,7 +342,7 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
         ))}
         {/* Not a list of articles: it stays below 注釈, and Shift+J and Shift+K pass it by. */}
         <li className="flex">
-          <NavItem to="/digests" label="ダイジェスト" onNavigate={onNavigate} />
+          <NavItem to="/digests" label="ダイジェスト" fresh={freshDigest} onNavigate={onNavigate} />
         </li>
       </ul>
       {model.savedSearches.length > 0 ? (

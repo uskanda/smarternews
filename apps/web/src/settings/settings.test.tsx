@@ -18,7 +18,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { buildConnectLink } from "@smarternews/client";
 import { API_TOKEN } from "@smarternews/server/testing";
-import { makeServer, renderApp, type TestServer } from "../testing/harness.tsx";
+import { makeServer, renderApp, viewInUse, type TestServer } from "../testing/harness.tsx";
 import { resetScrollReadState } from "../lib/scroll-read.ts";
 import { resetThemeState } from "../lib/theme.ts";
 import { qrPath } from "./ConnectCode.tsx";
@@ -1856,5 +1856,40 @@ describe("a change waiting for the server's answer", () => {
     await held.release();
     await waitFor(() => expect(settingsFile).toHaveTextContent("カテゴリを1件作成"));
     expect(load).toBeEnabled();
+  });
+});
+
+describe("the default order of the lists in the settings", () => {
+  it("shows the stored order, and saves another one", async () => {
+    const server = makeServer();
+    const { user } = renderApp({ server, route: "/settings" });
+
+    const global = await section("全体設定");
+    const field = within(global).getByLabelText("既定の並び順");
+    await waitFor(() => expect(field).toHaveValue("newest"));
+    expect(within(field).getAllByRole("option").map((option) => option.textContent)).toEqual(["新しい順", "古い順", "関連度順"]);
+    expect(field).toHaveAccessibleDescription(/並び順を選んでいない一覧/);
+
+    await user.selectOptions(field, "関連度順");
+    await user.click(within(global).getByRole("button", { name: "保存する" }));
+
+    await waitFor(() => expect(getSettings(server.db).defaultSort).toBe("relevance"));
+    expect(await screen.findByRole("status")).toHaveTextContent("全体設定を保存しました");
+  });
+
+  it("is followed at once by a list opened after the save", async () => {
+    const server = makeServer();
+    server.article(server.category().id, { title: "A story" });
+    const { user } = renderApp({ server, route: "/settings" });
+    const global = await section("全体設定");
+    await waitFor(() => expect(within(global).getByLabelText("既定の並び順")).toHaveValue("newest"));
+
+    await user.selectOptions(within(global).getByLabelText("既定の並び順"), "古い順");
+    await user.click(within(global).getByRole("button", { name: "保存する" }));
+    await waitFor(() => expect(getSettings(server.db).defaultSort).toBe("oldest"));
+    await user.click(within(screen.getByRole("navigation", { name: "項目" })).getByRole("link", { name: /^未読/ }));
+
+    await screen.findByRole("region", { name: "記事の一覧" });
+    await waitFor(() => expect(viewInUse()).toContain("並び順：古い順"));
   });
 });

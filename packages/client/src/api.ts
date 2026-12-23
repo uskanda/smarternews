@@ -477,6 +477,10 @@ export function createApi(options: ApiOptions) {
     /** The digests, the latest first, and whether one is being made. */
     digests: (filter: DigestListQuery = {}): Promise<DigestList> => json(digestListSchema, `/digests${query(filter)}`),
     digest: (id: number): Promise<Digest> => json(digestSchema, `/digests/${id}`),
+    /** Records that the digest was opened on a screen. Answers when it was first opened. */
+    openDigest: (id: number): Promise<{ openedAt: string }> => json(z.object({ openedAt: z.string() }), `/digests/${id}/open`, { method: "POST" }),
+    /** Marks read the unread articles of the period of a digest. Undone with `markUnread`, as marking all as read is. */
+    markDigestRead: (id: number): Promise<MarkReadResult> => json(markReadResultSchema, `/digests/${id}/mark-read`, { method: "POST" }),
     /**
      * Asks for a digest now: of the period that ends now, or of the list given. Answers at once: a digest that was
      * started shows in the list when it is made.
