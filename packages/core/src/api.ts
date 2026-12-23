@@ -62,6 +62,13 @@ export type SearchLocale = z.infer<typeof searchLocaleSchema>;
 
 // ---- settings ----------------------------------------------------------------------------------
 
+/**
+ * The order of the lists whose entry keeps none of its own: newest first, oldest first, or by relevance. The
+ * order by star time is for the starred articles alone, so it is no default.
+ */
+export const defaultSortSchema = z.enum(["newest", "oldest", "relevance"]);
+export type DefaultSort = z.infer<typeof defaultSortSchema>;
+
 export const settingsSchema = z.object({
   readerInfo: z.string().max(READER_INFO_MAX_CHARS),
   outputLanguage: languageSchema,
@@ -84,6 +91,8 @@ export const settingsSchema = z.object({
     .max(STALE_FEED_DAYS_MAX, "must be between 1 and 365 days"),
   /** The times of day, in `timeZone`, at which a digest is made. Empty: digests are made by hand only. */
   digestSchedule: z.array(timeOfDaySchema).max(SCHEDULE_MAX_TIMES),
+  /** The order of every list whose entry keeps no order of its own. */
+  defaultSort: defaultSortSchema,
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -189,6 +198,26 @@ export const topicUpdateSchema = z.object({
   queries: queriesSchema.optional(),
 });
 export type TopicUpdate = z.infer<typeof topicUpdateSchema>;
+
+/**
+ * The misses of a topic that its next interpretation reads, newest first: those marked within the last 90 days, 20
+ * at most.
+ */
+export const topicMissesSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.number().int(),
+      /** The article the miss was marked on. Null once the article was deleted. */
+      articleId: z.number().int().nullable(),
+      /** The article's title as it was when the miss was marked. */
+      title: z.string(),
+      markedAt: z.string(),
+      /** Whether the miss was marked after the topic's last interpretation, so that the criteria do not know it yet. */
+      sinceInterpretation: z.boolean(),
+    }),
+  ),
+});
+export type TopicMisses = z.infer<typeof topicMissesSchema>;
 
 /** What made a version of a topic: its creation, an edit, an interpretation, a settings file, or going back to a version. */
 export const topicVersionTriggerSchema = z.enum(["created", "edited", "interpreted", "settings-file", "restored"]);
@@ -915,15 +944,18 @@ export const listFormatSchema = z.enum(["standard", "compact", "expanded"]);
 export type ListFormat = z.infer<typeof listFormatSchema>;
 
 /**
- * How one entry shows its articles. An entry the server does not answer has every default: newest first, in the
- * standard format. Only the entry of starred articles can be in the order by star time. A view stored before
+ * How one entry shows its articles. An entry the server does not answer has every default: the default order
+ * of the settings, in the standard format. An entry that keeps a format alone is answered in that order too. Only the entry of starred articles can be in the order by star time. A view stored before
  * there were formats is answered in the standard format.
  */
 export const listViewSchema = z.object({ key: z.string(), sort: listSortSchema, format: listFormatSchema.default("standard") });
 export type ListView = z.infer<typeof listViewSchema>;
 
-/** The entries whose view differs from the defaults. */
-export const listViewsSchema = z.object({ items: z.array(listViewSchema) });
+/**
+ * The entries whose view differs from the defaults, and the order of every other entry: newest first from a
+ * server without the setting.
+ */
+export const listViewsSchema = z.object({ items: z.array(listViewSchema), defaultSort: defaultSortSchema.default("newest") });
 export type ListViews = z.infer<typeof listViewsSchema>;
 
 /** A change to one entry's view. What is left out stays as it is. */
@@ -1538,9 +1570,10 @@ export type Candidate = z.infer<typeof candidateSchema>;
 /**
  * What an attention item points out: a category whose latest scheduled run failed with no retry left or stopped
  * at a limit, a topic a run could not interpret, a search that found nothing three times in a row, a topic
- * without an article for 14 days, and Google News redirect links that three runs in a row could not resolve.
+ * without an article for 14 days, Google News redirect links that three runs in a row could not resolve, and a
+ * topic with three misses or more that its criteria have not taken in yet.
  */
-export const attentionKindSchema = z.enum(["run-failed", "uninterpreted", "empty-search", "no-adoption", "google-unresolved"]);
+export const attentionKindSchema = z.enum(["run-failed", "uninterpreted", "empty-search", "no-adoption", "google-unresolved", "misses"]);
 export type AttentionKind = z.infer<typeof attentionKindSchema>;
 
 /** One thing the runs went through that the user should look at. The fields that do not fit its kind are null. */
@@ -1561,9 +1594,12 @@ export const attentionItemSchema = z.object({
   query: z.string().nullable(),
   /**
    * When the state began: the end of the failed run, the first search that found nothing, the last time an
-   * article of the topic was written (null when none ever was), the first run that resolved no link.
+   * article of the topic was written (null when none ever was), the first run that resolved no link, the third
+   * miss marked after the topic's last interpretation.
    */
   since: z.string().nullable(),
+  /** How many misses of the topic were marked after its last interpretation, for the kind "misses". */
+  misses: z.number().int().nullable(),
 });
 export type AttentionItem = z.infer<typeof attentionItemSchema>;
 
@@ -1873,6 +1909,8 @@ export const digestSummarySchema = z.object({
    * digest runs from its oldest article to its newest.
    */
   target: digestTargetSchema.nullable(),
+  /** When a reader first opened the digest on a screen; null until then, and from a server that does not record it. */
+  openedAt: z.string().nullable().default(null),
 });
 export type DigestSummary = z.infer<typeof digestSummarySchema>;
 
@@ -2036,7 +2074,10 @@ const settingsFileListViewTargetSchema = z.union([
 ]);
 export type SettingsFileListViewTarget = z.infer<typeof settingsFileListViewTargetSchema>;
 
-/** A list view in the file. A setting left out keeps the stored value; the defaults are left out when written. */
+/**
+ * A list view in the file. A setting left out keeps the stored value; the defaults are left out when written,
+ * and so is the order of an entry that follows the default order of the settings.
+ */
 const settingsFileListViewSchema = z.object({
   list: settingsFileListViewTargetSchema,
   sort: listSortSchema.optional(),

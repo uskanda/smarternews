@@ -17,6 +17,7 @@ import {
   lastDigestFailure,
   lastSuccessfulRunAt,
   listAttention,
+  listTopicMisses,
   listMentionArticles,
   mentionArticlesQuerySchema,
   articleUpdateSchema,
@@ -48,6 +49,8 @@ import {
   getArticle,
   getDigest,
   listDigests,
+  markDigestPeriodRead,
+  recordDigestOpened,
   digestListQuerySchema,
   digestRequestSchema,
   ImageFetchError,
@@ -375,6 +378,7 @@ export function createApp(deps: AppDeps): Hono {
     return c.body(null, 204);
   });
   api.post("/topics/:id/interpret", (c) => c.json(requestInterpretation(db, idParam(c, "topic"))));
+  api.get("/topics/:id/misses", (c) => c.json(listTopicMisses(db, idParam(c, "topic"), clock().toISOString())));
   api.post("/topics/:id/llm-search/restore", (c) => {
     const id = idParam(c, "topic");
     restoreLlmSearch(db, id, clock);
@@ -618,6 +622,12 @@ export function createApp(deps: AppDeps): Hono {
     return c.json(list);
   });
   api.get("/digests/:id", (c) => c.json(getDigest(db, idParam(c, "digest"))));
+  api.post("/digests/:id/open", (c) => c.json({ openedAt: recordDigestOpened(db, idParam(c, "digest"), clock().toISOString()) }));
+  // The unread articles of the digest's period, as the digest took them. Undone as marking all as read is.
+  api.post("/digests/:id/mark-read", (c) => {
+    const ids = markDigestPeriodRead(db, idParam(c, "digest"), clock().toISOString());
+    return c.json({ updated: ids.length, ids });
+  });
   api.post("/digests", async (c) => {
     // The body is optional: without one, or without a target, the digest of the period that ends now.
     const text = await c.req.text();

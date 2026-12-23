@@ -48,6 +48,7 @@ describe("exportSettings", () => {
       removeDuplicates: true,
       staleFeedDays: 60,
       digestSchedule: ["07:00", "19:00"],
+      defaultSort: "newest",
     });
     expect(file.categories.map((c: { slug: string }) => c.slug)).toEqual(["security", "local-events"]);
     expect(file.categories.flatMap((c: { topics: unknown[] }) => c.topics)).toHaveLength(5);
@@ -1020,6 +1021,27 @@ describe("list views in the settings file", () => {
       { key: `category-${otherTools.id}`, sort: "oldest", format: "expanded" },
       { key: "all", sort: "oldest" },
     ]);
+  });
+
+  it("write the default order with the settings, and leave out the order of an entry that follows it", () => {
+    const db = createTestDb();
+    updateSettings(db, { defaultSort: "relevance" });
+    updateListView(db, "unread", { format: "compact" });
+    updateListView(db, "all", { sort: "newest" });
+    const written = exportSettings(db);
+    expect(parse(written).settings.defaultSort).toBe("relevance");
+    expect(parse(written).listViews).toEqual([{ list: "unread", format: "compact" }, { list: "all", sort: "newest" }]);
+
+    // The settings are stored before the list views, so the entries of the file are read against its default.
+    const other = createTestDb();
+    importSettings(other, written, clock);
+    expect(listListViews(other)).toEqual({
+      items: [
+        { key: "unread", sort: "relevance", format: "compact" },
+        { key: "all", sort: "newest", format: "standard" },
+      ],
+      defaultSort: "relevance",
+    });
   });
 
   it("keep the stored format when an entry leaves it out, as a file written before formats does", () => {

@@ -69,9 +69,10 @@ export function renderTokens(designMd: string): string {
   const tokens = frontMatter(designMd);
   const { light, dark, darkblue } = palettes(tokens);
   const declare = (colors: Colors, indent: string) => colors.map(([name, value]) => `${indent}--color-${name}: ${value};`);
-  // The drawer that holds the navigation pane on a narrower screen widens with the text, unlike the pane itself.
-  const nav = tokens.spacing?.nav;
-  const drawer = nav !== undefined && pixels(nav) !== null ? [`  --spacing-drawer: ${rem(String(nav))};`] : [];
+  // The drawer that holds the navigation pane on a narrower screen may be as wide as the pane at its widest,
+  // and widens with the text, unlike the pane itself.
+  const navMax = tokens.spacing?.["nav-max"];
+  const drawer = navMax !== undefined && pixels(navMax) !== null ? [`  --spacing-drawer: ${rem(String(navMax))};`] : [];
 
   const lines = [
     "/* Generated from DESIGN.md by scripts/design-tokens.ts. Do not edit: change DESIGN.md and run `pnpm run tokens`. */",

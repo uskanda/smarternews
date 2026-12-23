@@ -52,9 +52,16 @@
     width: var(--spacing-xl);
   }
 
-  /* An entry below a category starts under the category's name, one step further in. */
+  /* An entry below a category: its icon hangs back into the column of the fold button, so that its name starts
+     just inside the category's name and keeps the width of the pane for itself. */
   .nav-child {
-    padding-left: calc(var(--spacing-xl) + var(--spacing-nav-indent));
+    padding-left: calc(var(--spacing-xl) - var(--spacing-nav-indent));
+  }
+
+  /* A button that holds an icon alone: as wide as the buttons beside it are tall, which is one line of text
+     with the padding and the border above and below it. A finger gets the same width as height. */
+  .icon-button {
+    width: calc(1lh + 2 * var(--spacing-xs) + 2px);
   }
 
   /* The selected row of a list: a line down its right edge, besides the ground, which alone is too faint. */
@@ -74,7 +81,11 @@
     }
 
     .nav-child {
-      padding-left: calc(var(--spacing-touch) + var(--spacing-nav-indent));
+      padding-left: calc(var(--spacing-touch) - var(--spacing-nav-indent));
+    }
+
+    .icon-button {
+      width: var(--spacing-touch);
     }
   }
 

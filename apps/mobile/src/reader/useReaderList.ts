@@ -146,7 +146,7 @@ export function useReaderList(ref: ListRef) {
   const listViews = useListViews();
   const viewsSettled = listViews.isSuccess || listViews.isError;
   const sortMenu = !found && hasSortMenu(target, categories.data);
-  const sort: ListSort = sortMenu ? listSortOf(target, listViews.data?.items, categories.data) : "newest";
+  const sort: ListSort = sortMenu ? listSortOf(target, listViews.data?.items, categories.data, listViews.data?.defaultSort) : "newest";
   const sortChange = useListSortChange(() => toast({ message: "並び順を保存できませんでした。もう一度試してください。" }));
   /** True when the list names a category or a feed that does not exist. */
   const missing = !found && ((target.type === "category" && categories.isSuccess && !category) || (target.type === "feed" && feeds.isSuccess && !feed));
