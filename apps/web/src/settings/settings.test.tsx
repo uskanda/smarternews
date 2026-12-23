@@ -18,7 +18,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { buildConnectLink } from "@smarternews/client";
 import { API_TOKEN } from "@smarternews/server/testing";
-import { makeServer, renderApp, type TestServer } from "../testing/harness.tsx";
+import { makeServer, renderApp, viewInUse, type TestServer } from "../testing/harness.tsx";
 import { resetScrollReadState } from "../lib/scroll-read.ts";
 import { resetThemeState } from "../lib/theme.ts";
 import { qrPath } from "./ConnectCode.tsx";
@@ -1889,7 +1889,7 @@ describe("the default order of the lists in the settings", () => {
     await waitFor(() => expect(getSettings(server.db).defaultSort).toBe("oldest"));
     await user.click(within(screen.getByRole("navigation", { name: "項目" })).getByRole("link", { name: /^未読/ }));
 
-    const list = await screen.findByRole("region", { name: "記事の一覧" });
-    await waitFor(() => expect(within(list).getByRole("button", { name: /^並び順/ })).toHaveAccessibleName("並び順：古い順"));
+    await screen.findByRole("region", { name: "記事の一覧" });
+    await waitFor(() => expect(viewInUse()).toContain("並び順：古い順"));
   });
 });

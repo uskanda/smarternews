@@ -3,7 +3,7 @@ import { materialLines, type FakeHandler } from "@smarternews/core/testing";
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { resetDigestFoldState } from "../lib/digest-fold.ts";
-import { makeServer, renderApp, type TestServer } from "../testing/harness.tsx";
+import { makeServer, renderApp, viewInUse, type TestServer } from "../testing/harness.tsx";
 
 /** A summary and one line for each listed category, drawn from every article of it. */
 function scripted() {
@@ -239,8 +239,6 @@ describe("the mark beside the entry of digests", () => {
 });
 
 describe("the default order of the lists", () => {
-  const sortButton = () => within(list()).getByRole("button", { name: /^並び順/ });
-
   it("orders every list that keeps no order of its own, and leaves the lists that keep one", async () => {
     const server = makeServer();
     const category = server.category();
@@ -254,10 +252,10 @@ describe("the default order of the lists", () => {
     const { user } = renderApp({ server, route: "/unread" });
 
     await screen.findByRole("link", { name: /Major/ });
-    expect(sortButton()).toHaveAccessibleName("並び順：関連度順");
+    expect(viewInUse()).toContain("並び順：関連度順");
     expect(rowTitles()[0]).toBe("Major");
 
     await user.click(within(screen.getByRole("navigation", { name: "項目" })).getByRole("link", { name: /^すべて/ }));
-    await waitFor(() => expect(sortButton()).toHaveAccessibleName("並び順：古い順"));
+    await waitFor(() => expect(viewInUse()).toContain("並び順：古い順"));
   });
 });
