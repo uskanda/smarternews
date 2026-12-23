@@ -1,14 +1,12 @@
 import { getArticle, listListViews, setArticleFlags, updateListView } from "@smarternews/core";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { makeServer, renderApp, type TestServer } from "../testing/harness.tsx";
+import { chooseView, makeServer, openViewGroup, renderApp, viewButton, viewInUse, type TestServer } from "../testing/harness.tsx";
 import { intersect } from "../testing/setup.ts";
 
 const MINUTE = 60_000;
 const nav = () => screen.getByRole("navigation", { name: "項目" });
 const list = () => screen.getByRole("region", { name: "記事の一覧" });
-const formatButton = () => within(list()).getByRole("button", { name: /^表示/ });
-const sortButton = () => within(list()).getByRole("button", { name: /^並び順/ });
 
 /** Adds articles one minute apart, so the last one is the newest. */
 function articles(server: TestServer, categoryId: number, specs: Array<Parameters<TestServer["article"]>[1]>): number[] {
@@ -27,16 +25,15 @@ describe("the menu of the format", () => {
     return { server, tools };
   }
 
-  it("names the standard format beside the order, offers the three formats, and stores the one chosen", async () => {
+  it("names the standard format after the order, offers the three formats below the orders, and stores the one chosen", async () => {
     const { server, tools } = seeded();
     updateListView(server.db, `category-${tools.id}`, { sort: "oldest" });
     const { user } = renderApp({ server, route: "/c/tools" });
     await within(list()).findByRole("link", { name: /First/ });
-    expect(formatButton()).toHaveAccessibleName("表示：標準");
-    expect(sortButton().parentElement!.nextElementSibling).toContainElement(formatButton());
+    expect(viewInUse()).toBe("並び順：古い順、形式：標準");
 
-    await user.click(formatButton());
-    const menu = screen.getByRole("menu", { name: "表示" });
+    const menu = await openViewGroup(user, "形式");
+    expect(screen.getByRole("group", { name: "並び順" }).nextElementSibling).toBe(menu);
     expect(within(menu).getAllByRole("menuitemradio").map((item) => [item.textContent, item.getAttribute("aria-checked")])).toEqual([
       ["✓標準", "true"],
       ["タイトルのみ", "false"],
@@ -44,9 +41,10 @@ describe("the menu of the format", () => {
     ]);
     await user.click(within(menu).getByRole("menuitemradio", { name: "タイトルのみ" }));
 
-    expect(formatButton()).toHaveAccessibleName("表示：タイトルのみ");
     // The order stays as it was.
-    expect(sortButton()).toHaveAccessibleName("並び順：古い順");
+    expect(viewInUse()).toBe("並び順：古い順、形式：タイトルのみ");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(viewButton()).toHaveFocus();
     await waitFor(() => expect(listListViews(server.db).items).toEqual([{ key: `category-${tools.id}`, sort: "oldest", format: "compact" }]));
   });
 
@@ -57,11 +55,10 @@ describe("the menu of the format", () => {
     await within(list()).findByRole("link", { name: /First/ });
 
     offline = true;
-    await user.click(formatButton());
-    await user.click(within(screen.getByRole("menu", { name: "表示" })).getByRole("menuitemradio", { name: "展開" }));
+    await chooseView(user, "形式", "展開");
 
     expect(await screen.findByText("表示を保存できませんでした。もう一度試してください。")).toBeInTheDocument();
-    await waitFor(() => expect(formatButton()).toHaveAccessibleName("表示：標準"));
+    await waitFor(() => expect(viewInUse()).toContain("形式：標準"));
     expect(listListViews(server.db).items).toEqual([]);
   });
 

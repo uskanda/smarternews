@@ -364,6 +364,15 @@ describe("the order of a list", () => {
     expect(listSortOf({ type: "unread" }, undefined, categories)).toBe("newest");
   });
 
+  it("follows the default order of the settings for an entry without a view, where the order can be chosen", () => {
+    expect(listSortOf({ type: "unread" }, views, categories, "relevance")).toBe("relevance");
+    expect(listSortOf({ type: "starred" }, undefined, categories, "oldest")).toBe("oldest");
+    // An entry with a view keeps its order, and a list whose order is fixed stays newest first.
+    expect(listSortOf({ type: "feed", feedId: 12 }, views, categories, "relevance")).toBe("oldest");
+    expect(listSortOf({ type: "recentlyRead" }, views, categories, "relevance")).toBe("newest");
+    expect(listSortOf({ type: "category", categoryId: 2, generatedOnly: false }, views, categories, "relevance")).toBe("newest");
+  });
+
   it("is newest first, without a menu, for an event category and the recently read articles", () => {
     expect(listSortOf({ type: "category", categoryId: 2, generatedOnly: false }, views, categories)).toBe("newest");
     expect(listSortOf({ type: "recentlyRead" }, views, categories)).toBe("newest");
@@ -437,6 +446,14 @@ describe("the format of a list", () => {
     expect(withViewChange([], "feeds", { format: "compact" })).toEqual([{ key: "feeds", sort: "newest", format: "compact" }]);
     // A view answered before there were formats is in the standard one.
     expect(withViewChange([{ key: "all", sort: "oldest" }], "all", { sort: "newest" })).toEqual([]);
+  });
+
+  it("counts the default order of the settings as the default, so that an entry in it is no longer listed", () => {
+    const stored = [{ key: "all", sort: "oldest" as const, format: "standard" as const }];
+    expect(withViewChange(stored, "all", { sort: "relevance" }, "relevance")).toEqual([]);
+    // Newest first is an order of its own once the default is another one.
+    expect(withViewChange([], "unread", { sort: "newest" }, "relevance")).toEqual([{ key: "unread", sort: "newest", format: "standard" }]);
+    expect(withViewChange([], "unread", { format: "compact" }, "relevance")).toEqual([{ key: "unread", sort: "relevance", format: "compact" }]);
   });
 
   it("offers the three formats under their labels", () => {

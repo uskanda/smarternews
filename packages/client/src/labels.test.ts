@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   budgetShare,
   budgetWarningLabel,
+  digestFailureLabel,
+  providerFailureLabel,
   conflictLabel,
   feedErrorLabel,
   formatUsd,
@@ -120,5 +122,33 @@ describe("budgetWarningLabel", () => {
 
   it("says nothing below the warning share", () => {
     expect(budgetWarningLabel({ ...budget, spentUsd: 79.99 })).toBeNull();
+  });
+});
+
+describe("providerFailureLabel", () => {
+  const provider = { name: "main", adapter: "anthropic", model: "m", webSearch: false, billable: true, failing: null };
+  const failing = { calls: 4, since: "2026-03-01T05:00:00.000Z", lastAt: "2026-03-01T06:00:00.000Z", message: "the provider answered with HTTP status 401" };
+
+  it("says nothing while every provider answers", () => {
+    expect(providerFailureLabel([provider])).toBeNull();
+  });
+
+  it("names the failing provider, how many calls failed in a row and what the last failed with", () => {
+    expect(providerFailureLabel([provider, { ...provider, name: "backup", failing }])).toBe(
+      "LLMのプロバイダー「backup」の呼び出しが4回続けて失敗しています（the provider answered with HTTP status 401）。応答が戻るまで、記事の生成、要約、ダイジェストは止まります。",
+    );
+  });
+
+  it("cuts a long message short", () => {
+    const text = providerFailureLabel([{ ...provider, failing: { ...failing, message: "x".repeat(500) } }])!;
+    expect(text).toContain(`（${"x".repeat(120)}…）`);
+  });
+});
+
+describe("digestFailureLabel", () => {
+  it("says when the digest could not be made and why", () => {
+    expect(digestFailureLabel("2026年3月1日 07:00", { at: "2026-03-01T07:00:00.000Z", message: "digest: timed out after 1000 ms" })).toBe(
+      "2026年3月1日 07:00 のダイジェストは作れませんでした（digest: timed out after 1000 ms）。",
+    );
   });
 });

@@ -5,6 +5,7 @@ import {
   insertCandidate,
   recordSearchAttempt,
   resolvePricing,
+  setArticleFlags,
   setRetry,
   startRun,
   type RetrySkipped,
@@ -284,6 +285,26 @@ describe("attention", () => {
 
     expect(path()).toBe(`/settings/categories/${category.id}`);
     expect(await screen.findByLabelText("トピックの文章")).toHaveValue("Exploited bugs");
+  });
+
+  it("leads from a topic with three misses to its editor, and counts it in the left pane", async () => {
+    const server = makeServer();
+    const category = server.category("Security");
+    const topic = createTopic(server.db, category.id, { text: "Exploited bugs", interpretation: { queries: ["q"], criteria: "c" } }, server.clock);
+    for (const title of ["One", "Two", "Three"]) {
+      setArticleFlags(server.db, server.article(category.id, { title, topicIds: [topic.id] }), { missed: true }, server.clock().toISOString());
+    }
+    const { user, path } = renderApp({ server, route: "/runs" });
+
+    expect(await screen.findByRole("region", { name: "注意" })).toHaveTextContent(
+      "Securityのトピック「Exploited bugs」で、前の解釈のあとに外れの印を付けた記事が3件あります。解釈し直すと、判定基準に反映されます。",
+    );
+    expect(screen.getByRole("link", { name: "実行履歴、注意1件" })).toBeInTheDocument();
+    await user.click(within(section()).getByRole("link", { name: "トピックを見直す" }));
+
+    expect(path()).toBe(`/settings/categories/${category.id}`);
+    expect(await screen.findByLabelText("トピックの文章")).toHaveValue("Exploited bugs");
+    expect(await screen.findByRole("button", { name: "解釈し直す" })).toBeInTheDocument();
   });
 
   it("is not shown when there is nothing to look at", async () => {

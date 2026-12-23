@@ -1245,6 +1245,30 @@ export function markArticlesRead(
 }
 
 /**
+ * Marks as read, at `now`, the unread articles of a period as a digest of that period takes them: generated
+ * articles created or revised in it, and feed articles stored in it. One that was revised after the period stays
+ * unread, as its follow-up is not in the digest. What filters hide, an event that has ended and every article of
+ * a disabled category are left as they are, as no list shows them. Returns which ones changed, the hidden
+ * duplicates of those articles too.
+ */
+export function markPeriodArticlesRead(db: Database, period: { start: string; end: string }, now: string): number[] {
+  return transaction(db, () => {
+    const marked = db
+      .prepare(
+        `UPDATE articles SET is_read = 1, read_at = ?
+          WHERE is_read = 0
+            AND ((origin = 'generated' AND updated_at > ? AND updated_at <= ?) OR (origin = 'feed' AND created_at > ? AND created_at <= ?))
+            AND (category_id IS NULL OR EXISTS (SELECT 1 FROM categories c WHERE c.id = articles.category_id AND c.enabled = 1))
+            AND NOT ${hiddenByFilters("articles")} AND (kind <> 'event' OR event_ends_at >= ?)
+          RETURNING id`,
+      )
+      .all(now, period.start, period.end, period.start, period.end, now)
+      .map((row) => num(row.id));
+    return [...marked, ...readDuplicatesOf(db, marked, now)].sort((a, b) => a - b);
+  });
+}
+
+/**
  * Marks as read, at `now`, the named articles that a screen showed: each one only while it is unread and not
  * updated after the version shown, so a follow-up that came in since stays unread. An article that is gone is
  * skipped. What filters hide is not checked, as with one article: the screen showed it. Returns which ones

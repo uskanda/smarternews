@@ -47,7 +47,21 @@ describe("health check", () => {
     s.article(s.category().id);
     const response = await s.get("/api/v1/health", null);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: "ok", version: "9.9.9" });
+    expect(await response.json()).toEqual({ status: "ok", version: "9.9.9", lastSuccessfulRunAt: null, providers: "ok" });
+  });
+
+  it("says when a run last got through, and that a provider is failing without saying which or why", async () => {
+    const s = testServer();
+    const category = s.category();
+    const run = s.db.prepare("INSERT INTO runs (category_id, trigger, status, queued_at, finished_at) VALUES (?, 'schedule', ?, ?, ?)");
+    run.run(category.id, "succeeded", "2026-03-01T05:00:00.000Z", "2026-03-01T05:01:00.000Z");
+    run.run(category.id, "failed", "2026-03-01T11:00:00.000Z", "2026-03-01T11:01:00.000Z");
+    const call = s.db.prepare("INSERT INTO llm_calls (task, provider, duration_ms, ok, error, created_at) VALUES ('judge', 'judge', 1, 0, ?, ?)");
+    for (const minute of ["01", "02", "03"]) call.run("judge: the provider answered with HTTP status 401", `2026-03-01T11:${minute}:00.000Z`);
+
+    const body = await (await s.get("/api/v1/health", null)).json();
+
+    expect(body).toEqual({ status: "ok", version: "9.9.9", lastSuccessfulRunAt: "2026-03-01T05:01:00.000Z", providers: "failing" });
   });
 });
 

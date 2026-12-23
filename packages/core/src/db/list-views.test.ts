@@ -3,6 +3,7 @@ import { createTestDb, fakeClock, seedFeed } from "../testing/db.ts";
 import { createCategory, deleteCategory } from "./categories.ts";
 import { deleteFeed, getFeed } from "./feeds.ts";
 import { getListView, listListViews, updateListView } from "./list-views.ts";
+import { updateSettings } from "./settings.ts";
 
 const clock = fakeClock("2026-03-01T00:00:00.000Z");
 
@@ -20,7 +21,7 @@ const view = (key: string, sort: string) => ({ key, sort, format: "standard" });
 describe("reading list views", () => {
   it("gives newest first in the standard format for every entry that was never changed, and answers none of them", () => {
     const { db, tools, feed } = setup();
-    expect(listListViews(db)).toEqual({ items: [] });
+    expect(listListViews(db)).toEqual({ items: [], defaultSort: "newest" });
     for (const key of ["unread", "all", "starred", "generated", "feeds", "uncategorized", `category-${tools.id}`, `category-${tools.id}-generated`, `feed-${feed}`]) {
       expect(getListView(db, key)).toEqual(view(key, "newest"));
     }
@@ -30,7 +31,7 @@ describe("reading list views", () => {
     const { db, tools, feed } = setup();
     expect(updateListView(db, `category-${tools.id}`, { sort: "oldest" })).toEqual(view(`category-${tools.id}`, "oldest"));
 
-    expect(listListViews(db)).toEqual({ items: [view(`category-${tools.id}`, "oldest")] });
+    expect(listListViews(db)).toEqual({ items: [view(`category-${tools.id}`, "oldest")], defaultSort: "newest" });
     for (const key of ["unread", "all", `category-${tools.id}-generated`, `feed-${feed}`]) expect(getListView(db, key).sort).toBe("newest");
   });
 
@@ -38,7 +39,7 @@ describe("reading list views", () => {
     const { db, feed } = setup();
     expect(updateListView(db, "feeds", { sort: "oldest" })).toEqual(view("feeds", "oldest"));
 
-    expect(listListViews(db)).toEqual({ items: [view("feeds", "oldest")] });
+    expect(listListViews(db)).toEqual({ items: [view("feeds", "oldest")], defaultSort: "newest" });
     for (const key of ["generated", "uncategorized", `feed-${feed}`]) expect(getListView(db, key).sort).toBe("newest");
     expect(updateListView(db, "feeds", { sort: "newest" })).toEqual(view("feeds", "newest"));
     expect(listListViews(db).items).toEqual([]);
@@ -160,5 +161,42 @@ describe("deleting what a list view belongs to", () => {
     expect(listListViews(db).items).toEqual([]);
     const again = seedFeed(db, {});
     expect(getListView(db, `feed-${again}`).sort).toBe("newest");
+  });
+});
+
+describe("the default order", () => {
+  it("is the order of every entry that keeps none, and is answered with the list views", () => {
+    const { db, tools, feed } = setup();
+    updateSettings(db, { defaultSort: "relevance" });
+
+    expect(listListViews(db)).toEqual({ items: [], defaultSort: "relevance" });
+    for (const key of ["unread", "all", "starred", `category-${tools.id}`, `feed-${feed}`]) expect(getListView(db, key)).toEqual(view(key, "relevance"));
+  });
+
+  it("leaves an entry in the order it was given, and takes back one that is given the default order", () => {
+    const { db } = setup();
+    updateListView(db, "all", { sort: "oldest" });
+    updateSettings(db, { defaultSort: "relevance" });
+    expect(getListView(db, "all").sort).toBe("oldest");
+
+    // Newest first is no longer the default: the entry keeps it.
+    expect(updateListView(db, "unread", { sort: "newest" })).toEqual(view("unread", "newest"));
+    expect(listListViews(db).items).toEqual([view("all", "oldest"), view("unread", "newest")]);
+    // Back in the default order, the entry follows it again, wherever it goes.
+    expect(updateListView(db, "unread", { sort: "relevance" })).toEqual(view("unread", "relevance"));
+    expect(listListViews(db).items).toEqual([view("all", "oldest")]);
+    updateSettings(db, { defaultSort: "oldest" });
+    expect(getListView(db, "unread").sort).toBe("oldest");
+  });
+
+  it("is followed by an entry that keeps a format alone", () => {
+    const { db } = setup();
+    updateListView(db, "unread", { format: "compact" });
+    updateSettings(db, { defaultSort: "relevance" });
+
+    expect(listListViews(db).items).toEqual([{ key: "unread", sort: "relevance", format: "compact" }]);
+    // The format back to the standard one, nothing of the entry is kept.
+    updateListView(db, "unread", { format: "standard" });
+    expect(db.prepare("SELECT count(*) AS n FROM list_views").get()).toEqual({ n: 0 });
   });
 });

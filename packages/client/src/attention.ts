@@ -21,6 +21,8 @@ export function attentionText(item: AttentionItem): string {
       return `${topic}で、14日間、記事の作成も更新もありません。`;
     case "google-unresolved":
       return "Google Newsの転送用URLを、3回の実行で続けて1件も解決できませんでした。記事は本文のない要約になります。";
+    case "misses":
+      return `${topic}で、前の解釈のあとに外れの印を付けた記事が${item.misses ?? 0}件あります。解釈し直すと、判定基準に反映されます。`;
   }
 }
 
@@ -32,6 +34,8 @@ export function restorableLlmSearch(item: AttentionItem): number | null {
 /** Where to look into an item: the failed run, or the topic in its category's settings. None for Google News. */
 export function attentionLink(item: AttentionItem): { to: string; label: string } | null {
   if (item.kind === "run-failed" && item.runId !== null) return { to: `/runs/${item.runId}`, label: "実行の詳細" };
-  if (item.categoryId !== null && item.topicId !== null) return { to: `/settings/categories/${item.categoryId}#topic-${item.topicId}`, label: "トピックの設定" };
+  if (item.categoryId !== null && item.topicId !== null) {
+    return { to: `/settings/categories/${item.categoryId}#topic-${item.topicId}`, label: item.kind === "misses" ? "トピックを見直す" : "トピックの設定" };
+  }
   return null;
 }

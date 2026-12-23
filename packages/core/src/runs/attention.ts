@@ -14,6 +14,8 @@ const DAY = 86_400_000;
 export const IDLE_TOPIC_DAYS = 14;
 /** How many searches in a row, or runs in a row, make a pattern worth pointing out. */
 export const STREAK = 3;
+/** A topic with this many misses marked after its last interpretation is pointed out. */
+export const MISSES_TO_REVIEW = 3;
 
 const EMPTY: Omit<AttentionItem, "kind" | "key"> = {
   categoryId: null,
@@ -26,6 +28,7 @@ const EMPTY: Omit<AttentionItem, "kind" | "key"> = {
   engine: null,
   query: null,
   since: null,
+  misses: null,
 };
 
 interface Scope {
@@ -194,6 +197,38 @@ function idleTopics(db: Database, { topics }: Scope, now: Date): AttentionItem[]
   return items;
 }
 
+/**
+ * An enabled, interpreted topic with three misses or more marked after its last interpretation: its criteria have
+ * not taken them in. The key names the third of them, so a dismissed item stays hidden while more are marked, and
+ * comes back when three gather after the next interpretation. A topic waiting to be interpreted is left out: the
+ * next run reads its misses anyway.
+ */
+function unreviewedMisses(db: Database, { topics }: Scope): AttentionItem[] {
+  const third = db.prepare(
+    `SELECT m.id, m.marked_at FROM misses m JOIN miss_topics mt ON mt.miss_id = m.id JOIN topics t ON t.id = mt.topic_id
+      WHERE mt.topic_id = ? AND (t.interpreted_at IS NULL OR m.marked_at > t.interpreted_at)
+      ORDER BY m.marked_at, m.id LIMIT 1 OFFSET ?`,
+  );
+  const items: AttentionItem[] = [];
+  for (const { topic, category } of topics.values()) {
+    if (!topic.interpreted || topic.missesSinceInterpretation < MISSES_TO_REVIEW) continue;
+    const row = third.get(topic.id, MISSES_TO_REVIEW - 1);
+    if (!row) continue;
+    items.push({
+      ...EMPTY,
+      kind: "misses",
+      key: `misses:${topic.id}:${num(row.id)}`,
+      categoryId: category.id,
+      categoryName: category.name,
+      topicId: topic.id,
+      topicText: topic.text,
+      since: str(row.marked_at),
+      misses: topic.missesSinceInterpretation,
+    });
+  }
+  return items;
+}
+
 /** The last three runs that tried to resolve a Google News redirect link resolved none. */
 function unresolvedGoogle(attempts: SearchAttempt[], engines: readonly string[] | undefined): AttentionItem[] {
   if (engines !== undefined && !engines.includes("google-news")) return [];
@@ -225,6 +260,7 @@ export function listAttention(db: Database, now: Date, options: { engines?: read
     ...reducedLlmSearches(db, within),
     ...idleTopics(db, within, now),
     ...unresolvedGoogle(attempts, options.engines),
+    ...unreviewedMisses(db, within),
   ];
   const dismissed = new Set(db.prepare("SELECT key FROM attention_dismissals").all().map((row) => str(row.key)));
   const items = all.filter((item) => !dismissed.has(item.key));

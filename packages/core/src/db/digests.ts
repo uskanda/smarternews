@@ -1,8 +1,8 @@
 // Storing digests, and gathering the articles a digest is made from. Digests have a table of their own: no
 // question about the articles table has to tell them apart from generated articles.
 import type { Digest, DigestSection, DigestSummary, DigestTarget, DigestTargetRequest, DigestTrigger } from "../api.ts";
-import { notFound } from "../errors.ts";
-import { hiddenByFilters, hiddenDuplicate, listArticles, searchArticles } from "./articles.ts";
+import { DomainError, notFound } from "../errors.ts";
+import { hiddenByFilters, hiddenDuplicate, listArticles, markPeriodArticlesRead, searchArticles } from "./articles.ts";
 import type { Database } from "./database.ts";
 import { listMentionArticles } from "./mentions.ts";
 import { json, num, numOrNull, str, strOrNull, type Row } from "./rows.ts";
@@ -27,6 +27,7 @@ function toSummary(row: Row): DigestSummary {
     articleCount: num(row.article_count),
     executiveSummary: str(row.executive_summary),
     target: row.target === null ? null : json<DigestTarget>(row.target),
+    openedAt: strOrNull(row.opened_at),
   };
 }
 
@@ -54,6 +55,28 @@ export function getDigest(db: Database, id: number): Digest {
       origin: str(article.origin) as "generated" | "feed",
     }));
   return { ...toSummary(row), sections, articles };
+}
+
+/**
+ * Records that a reader opened the digest on a screen, and returns when it was first opened: a digest opened
+ * before keeps its time.
+ */
+export function recordDigestOpened(db: Database, id: number, now: string): string {
+  const row = db.prepare("UPDATE digests SET opened_at = coalesce(opened_at, ?) WHERE id = ? RETURNING opened_at").get(now, id);
+  if (!row) throw notFound("digest", String(id));
+  return str(row.opened_at);
+}
+
+/**
+ * Marks as read the unread articles of the period of a digest, and returns which ones changed. Only for a
+ * digest of a period: one made of a list has no period but the times of its articles, and the list itself can
+ * be marked where it is shown.
+ */
+export function markDigestPeriodRead(db: Database, id: number, now: string): number[] {
+  const row = db.prepare("SELECT period_start, period_end, target FROM digests WHERE id = ?").get(id);
+  if (!row) throw notFound("digest", String(id));
+  if (row.target !== null) throw new DomainError("invalid", "a digest made of a list has no period to mark as read");
+  return markPeriodArticlesRead(db, { start: str(row.period_start), end: str(row.period_end) }, now);
 }
 
 export function hasDigestForSlot(db: Database, slot: string): boolean {
