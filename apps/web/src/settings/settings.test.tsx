@@ -459,6 +459,33 @@ describe("topics", () => {
     await waitFor(() => expect(item).toHaveTextContent("外れの印を付けた記事が2件あります。次の解釈で、判定基準に反映されます。"));
   });
 
+  it("lists the misses of a topic when asked, with links to the articles still stored", async () => {
+    const server = makeServer();
+    const category = server.category("Security");
+    const missedTopic = topic(server, category.id, "exploited flaws", true);
+    const kept = server.article(category.id, { title: "Off topic one", topicIds: [missedTopic.id] });
+    const gone = server.article(category.id, { title: "Off topic two", topicIds: [missedTopic.id] });
+    for (const id of [kept, gone]) setArticleFlags(server.db, id, { missed: true }, server.clock().toISOString());
+    server.db.prepare("DELETE FROM articles WHERE id = ?").run(gone);
+    const { user } = renderApp({ server, route: `/settings/categories/${category.id}` });
+    const item = (await within(await section("トピック")).findByText("exploited flaws")).closest("li")!;
+
+    const toggle = await within(item).findByRole("button", { name: "外れの記事を見る" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+
+    const misses = await within(item).findByRole("list", { name: "exploited flaws の外れの記事" });
+    expect(within(misses).getAllByRole("listitem").map((entry) => entry.textContent)).toEqual([
+      expect.stringContaining("Off topic two"),
+      expect.stringContaining("Off topic one"),
+    ]);
+    expect(within(misses).getByRole("link", { name: "Off topic one" })).toHaveAttribute("href", `/all/${kept}`);
+    expect(within(misses).queryByRole("link", { name: "Off topic two" })).not.toBeInTheDocument();
+
+    await user.click(within(item).getByRole("button", { name: "外れの記事を隠す" }));
+    expect(within(item).queryByRole("list", { name: "exploited flaws の外れの記事" })).not.toBeInTheDocument();
+  });
+
   it("opens the editor of the topic named in the hash, with the focus in its text, and leaves the others closed", async () => {
     const server = makeServer();
     const category = server.category("Security");

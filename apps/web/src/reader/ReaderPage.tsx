@@ -57,7 +57,7 @@ import {
   type ListTarget,
 } from "@smarternews/client";
 import { PANES, usePanes } from "../lib/panes.ts";
-import { categorySettingsPath, listPathOf } from "../lib/paths.ts";
+import { categorySettingsPath, listPathOf, topicEditPath } from "../lib/paths.ts";
 import { lineHeights } from "../styles/sizes.ts";
 import { PaneResizer } from "../ui/PaneResizer.tsx";
 import { useToast } from "../shell/toast.tsx";
@@ -607,16 +607,21 @@ export function ReaderPage({ view }: { view: View }) {
   /**
    * Marks a generated article as a miss, which reads it too, and offers to undo both; pressed again, takes only the
    * mark away. The read state is sent only when it changes, so that a failure puts back no more than was changed.
+   * The toast leads on to the editor of the article's topic, where its misses can be read into the criteria: the
+   * first topic of an article made for several, whose misses stand beside each of them on that page.
    */
-  function toggleMiss(target: Pick<Article, "id" | "isRead" | "missed">) {
+  function toggleMiss(target: Pick<Article, "id" | "isRead" | "missed" | "categoryId" | "topics">) {
     if (target.missed) return void flags.mutate({ id: target.id, missed: false });
     const wasRead = target.isRead;
     if (!wasRead) showRead(target.id, true);
     flags.mutate({ id: target.id, missed: true, ...(wasRead ? {} : { isRead: true }) });
+    const topic = target.topics[0];
+    const review = target.categoryId !== null && topic ? topicEditPath(target.categoryId, topic.id) : null;
     toast({
       message: wasRead ? "外れの印を付けました" : "外れの印を付けて、既読にしました",
       durationMs: 10_000,
       action: { label: "取り消す", run: () => undoMiss(target.id, wasRead) },
+      ...(review ? { more: { label: "トピックを見直す", run: () => void navigate(review) } } : {}),
     });
   }
   /** Takes the mark away, and puts the article back to unread when it was unread before the mark. */

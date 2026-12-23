@@ -27,6 +27,7 @@ import {
   checkWholeNumber,
   describeProblem,
   fieldMessage,
+  formatDate,
   formatFull,
   linesOf,
   STATUS_LABEL,
@@ -40,6 +41,7 @@ import {
   useRestoreLlmSearch,
   useRuns,
   useTimeZone,
+  useTopicMisses,
   useTopics,
   useTopicStats,
 } from "../api/queries.ts";
@@ -246,6 +248,8 @@ function CategoryForm({ category }: { category: Category }) {
 async function refreshTopics(client: QueryClient, categoryId: number): Promise<void> {
   void client.invalidateQueries({ queryKey: ["topic-stats", categoryId] });
   void client.invalidateQueries({ queryKey: ["topic-versions"] });
+  // An interpretation asked for takes the topic's misses off the attention items.
+  void client.invalidateQueries({ queryKey: ["attention"] });
   await client.invalidateQueries({ queryKey: ["topics", categoryId] });
 }
 
@@ -585,14 +589,46 @@ function TopicItem({ topic, canSearch, afterRemoval }: { topic: Topic; canSearch
 }
 
 /**
- * How many articles of the topic were marked as misses after its last interpretation, and a way to interpret it
- * again so that the criteria leave such articles out. Nothing while there are none.
+ * The misses the next interpretation of the topic reads, newest first, with a link to each article still stored.
+ * Those the criteria already know, marked before the last interpretation, say so.
+ */
+function TopicMissList({ topic, id }: { topic: Topic; id: string }) {
+  const misses = useTopicMisses(topic.id, true);
+  const timeZone = useTimeZone();
+  if (misses.isPending) return <Loading />;
+  if (misses.isError) return <ErrorNotice error={misses.error} onRetry={() => void misses.refetch()} />;
+  return (
+    <ul id={id} aria-label={`${topic.text} の外れの記事`} className="flex flex-col gap-xs type-label-sm">
+      {misses.data.items.map((miss) => (
+        <li key={miss.id} className="flex flex-wrap items-baseline gap-x-md">
+          {miss.articleId !== null ? (
+            <Link to={`/all/${miss.articleId}`} className="min-w-0 break-words text-primary underline underline-offset-4">
+              {miss.title}
+            </Link>
+          ) : (
+            <span className="min-w-0 break-words">{miss.title}</span>
+          )}
+          <span className="text-on-surface-muted">
+            {formatDate(miss.markedAt, timeZone)}
+            {miss.sinceInterpretation ? "" : "・判定基準に反映済み"}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * How many articles of the topic were marked as misses after its last interpretation, which ones, and a way to
+ * interpret it again so that the criteria leave such articles out. Nothing while there are none.
  */
 function TopicMisses({ topic }: { topic: Topic }) {
   const { api } = useApp();
   const client = useQueryClient();
   const toast = useToast();
   const [sending, setSending] = useState(false);
+  const [listed, setListed] = useState(false);
+  const listId = useId();
   const count = topic.missesSinceInterpretation;
   if (count === 0) return null;
 
@@ -609,17 +645,25 @@ function TopicMisses({ topic }: { topic: Topic }) {
     }
   }
 
-  return topic.interpreted ? (
-    <div className="flex flex-wrap items-center gap-x-md gap-y-xs">
-      <p className="type-label-sm text-on-surface-muted">
-        前の解釈のあとに、外れの印を付けた記事が{count}件あります。解釈し直すと、判定基準に反映されます。
-      </p>
-      <Button disabled={sending} onClick={() => void interpret()}>
-        解釈し直す
-      </Button>
+  return (
+    <div className="flex flex-col gap-xs">
+      <div className="flex flex-wrap items-center gap-x-md gap-y-xs">
+        <p className="type-label-sm text-on-surface-muted">
+          {topic.interpreted
+            ? `前の解釈のあとに、外れの印を付けた記事が${count}件あります。解釈し直すと、判定基準に反映されます。`
+            : `外れの印を付けた記事が${count}件あります。次の解釈で、判定基準に反映されます。`}
+        </p>
+        {topic.interpreted ? (
+          <Button disabled={sending} onClick={() => void interpret()}>
+            解釈し直す
+          </Button>
+        ) : null}
+        <Button variant="quiet" aria-expanded={listed} aria-controls={listed ? listId : undefined} onClick={() => setListed(!listed)}>
+          {listed ? "外れの記事を隠す" : "外れの記事を見る"}
+        </Button>
+      </div>
+      {listed ? <TopicMissList topic={topic} id={listId} /> : null}
     </div>
-  ) : (
-    <p className="type-label-sm text-on-surface-muted">外れの印を付けた記事が{count}件あります。次の解釈で、判定基準に反映されます。</p>
   );
 }
 
