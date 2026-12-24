@@ -208,6 +208,26 @@ describe("panes by width", () => {
     expect(await within(nav()).findByRole("link", { name: /^未読/ })).toBeInTheDocument();
   });
 
+  it("keeps the management pages below the part that scrolls, in the pane and in the drawer", async () => {
+    const server = makeServer();
+    server.category("Alpha");
+    const { user } = renderApp({ server, width: 1280 });
+    const alpha = await within(nav()).findByRole("link", { name: "Alpha" });
+
+    const scrolls = alpha.closest(".overflow-y-auto");
+    expect(nav()).toContainElement(scrolls as HTMLElement);
+    expect(nav()).not.toHaveClass("overflow-y-auto");
+    for (const name of ["設定", "実行履歴"]) {
+      const link = within(nav()).getByRole("link", { name });
+      expect(scrolls).not.toContainElement(link);
+      expect(link.closest(".overflow-y-auto")).toBeNull();
+    }
+    // Still reached with Tab after the lists.
+    expect(alpha.compareDocumentPosition(within(nav()).getByRole("link", { name: "設定" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(within(nav()).getByRole("link", { name: "設定" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "設定" })).toBeInTheDocument();
+  });
+
   it("opens the drawer of views at 80% of the screen, up to the largest width of the pane", async () => {
     const { server } = seeded();
     const { user } = renderApp({ server, route: "/all", width: 390 });
@@ -838,7 +858,7 @@ describe("the warning of the monthly budget", () => {
     const { user, path } = renderApp({ server: spent(85), width: 1280 });
 
     await waitFor(() => expect(warning()).toHaveTextContent("月の予算の85%を使いました"));
-    await user.click(within(warning()!).getByRole("link", { name: "プロバイダーの設定" }));
+    await user.click(within(warning()!).getByRole("link", { name: "プロバイダーの状態" }));
 
     expect(path()).toMatch(/^\/settings/);
     expect(await screen.findByRole("region", { name: "プロバイダー" })).toBeInTheDocument();
@@ -879,7 +899,7 @@ describe("the warning of a failing provider", () => {
     const { user, path } = renderApp({ server: failing(3), width: 1280 });
 
     await waitFor(() => expect(warning()).toHaveTextContent("LLMのプロバイダー「judge」の呼び出しが3回続けて失敗しています（the provider answered with HTTP status 401）"));
-    expect(within(warning()!).getByRole("link", { name: "プロバイダーの設定" })).toBeInTheDocument();
+    expect(within(warning()!).getByRole("link", { name: "プロバイダーの状態" })).toBeInTheDocument();
     await user.click(within(warning()!).getByRole("link", { name: "実行履歴" }));
 
     expect(path()).toBe("/runs");

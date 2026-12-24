@@ -37,20 +37,61 @@ function topic(server: TestServer, categoryId: number, text: string, interpreted
   return created;
 }
 
-describe("the links to the sections", () => {
-  const SECTIONS = ["カテゴリ", "購読フィード", "語の色付け", "読み手情報", "全体設定", "この端末の設定", "設定ファイル", "プロバイダー", "利用量", "アプリの接続", "トークン"];
+describe("the pages of the settings", () => {
+  const pages = () => within(screen.getByRole("navigation", { name: "設定のページ" }));
+  const links = () => within(screen.getByRole("navigation", { name: "設定の区画" })).getAllByRole("link");
+  const names = () => screen.getAllByRole("region").map((region) => region.getAttribute("aria-label") ?? region.querySelector("h2")?.textContent);
 
-  it("lists the eleven sections at the top, each pointing at its section", async () => {
+  /** The links at the top name the sections of the page in their order, and each points at its section. */
+  function expectSections(sections: string[]) {
+    expect(links().map((link) => link.textContent)).toEqual(sections);
+    expect(names()).toEqual(sections);
+    for (const [index, link] of links().entries()) {
+      const target = document.getElementById(link.getAttribute("href")!.split("#")[1]!);
+      expect(target).toHaveAccessibleName(sections[index]);
+    }
+  }
+
+  it("names the three pages on each of them, and marks the one that is open", async () => {
+    const { user, path } = renderApp({ route: "/settings" });
+    await section("全体設定");
+    expect(pages().getAllByRole("link").map((link) => link.textContent)).toEqual(["読む内容", "この端末", "運用"]);
+    expect(pages().getByRole("link", { name: "読む内容" })).toHaveAttribute("aria-current", "page");
+
+    await user.click(pages().getByRole("link", { name: "この端末" }));
+    await section("この端末の設定");
+    expect(path()).toBe("/settings/device");
+    expect(pages().getByRole("link", { name: "この端末" })).toHaveAttribute("aria-current", "page");
+    expect(pages().getByRole("link", { name: "読む内容" })).not.toHaveAttribute("aria-current");
+
+    await user.click(pages().getByRole("link", { name: "運用" }));
+    await section("プロバイダー");
+    expect(path()).toBe("/settings/operations");
+    expect(pages().getByRole("link", { name: "運用" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("holds what decides the content on the first page", async () => {
     renderApp({ route: "/settings" });
     await section("全体設定");
-    await section("プロバイダー");
 
-    const links = within(screen.getByRole("navigation", { name: "設定の区画" })).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(SECTIONS);
-    for (const [index, link] of links.entries()) {
-      const target = document.getElementById(link.getAttribute("href")!.split("#")[1]!);
-      expect(target).toHaveAccessibleName(SECTIONS[index]);
-    }
+    expectSections(["カテゴリ", "購読フィード", "語の色付け", "読み手情報", "全体設定", "設定ファイル"]);
+  });
+
+  it("holds what belongs to this browser and to the app on the second page", async () => {
+    renderApp({ route: "/settings/device" });
+    await section("この端末の設定");
+
+    expectSections(["この端末の設定", "アプリの接続", "トークン"]);
+  });
+
+  it("holds the providers and the usage on the third page, with a way to the runs", async () => {
+    const { user, path } = renderApp({ route: "/settings/operations" });
+    await section("プロバイダー");
+    await screen.findByRole("table", { name: "日ごとの利用量" });
+
+    expectSections(["プロバイダー", "利用量"]);
+    await user.click(within(screen.getByRole("banner")).getByRole("link", { name: "実行履歴" }));
+    await waitFor(() => expect(path()).toBe("/runs"));
   });
 
   it("scrolls to a section that appears once the settings are in", async () => {
@@ -62,18 +103,9 @@ describe("the links to the sections", () => {
     scroll.mockRestore();
   });
 
-  it("still scrolls to the providers", async () => {
-    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
-    renderApp({ route: "/settings#providers" });
-
-    const providers = await section("プロバイダー");
-    await waitFor(() => expect(scroll.mock.contexts).toContain(providers));
-    scroll.mockRestore();
-  });
-
   it("scrolls to the usage once it is in", async () => {
     const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
-    renderApp({ route: "/settings#usage" });
+    renderApp({ route: "/settings/operations#usage" });
 
     const usage = await section("利用量");
     await waitFor(() => expect(scroll.mock.contexts).toContain(usage));
@@ -82,9 +114,8 @@ describe("the links to the sections", () => {
 
   it("moves to the section a link names", async () => {
     const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
-    const { user } = renderApp({ route: "/settings" });
+    const { user } = renderApp({ route: "/settings/device" });
     const tokens = await section("トークン");
-    await section("プロバイダー");
 
     await user.click(within(screen.getByRole("navigation", { name: "設定の区画" })).getByRole("link", { name: "トークン" }));
 
@@ -95,10 +126,34 @@ describe("the links to the sections", () => {
   });
 
   it("moves the focus to the heading of the section the address names", async () => {
-    renderApp({ route: "/settings#providers" });
+    renderApp({ route: "/settings/operations#providers" });
 
     const providers = await section("プロバイダー");
     await waitFor(() => expect(within(providers).getByRole("heading", { name: "プロバイダー" })).toHaveFocus());
+  });
+
+  it.each([
+    ["#providers", "運用", "プロバイダー"],
+    ["#usage", "運用", "利用量"],
+    ["#device", "この端末", "この端末の設定"],
+    ["#connect", "この端末", "アプリの接続"],
+    ["#tokens", "この端末", "トークン"],
+  ])("follows an address from before the split, /settings%s, to where the section is now", async (hash, page, name) => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    renderApp({ route: `/settings${hash}` });
+
+    const moved = await section(name);
+    expect(pages().getByRole("link", { current: "page" })).toHaveTextContent(page);
+    await waitFor(() => expect(scroll.mock.contexts).toContain(moved));
+    scroll.mockRestore();
+  });
+
+  it("leads from the runs to the providers and the usage", async () => {
+    const { user, path } = renderApp({ route: "/runs" });
+
+    await user.click(await screen.findByRole("link", { name: "プロバイダーと利用量" }));
+    await section("プロバイダー");
+    expect(path()).toBe("/settings/operations");
   });
 });
 
@@ -1187,7 +1242,7 @@ describe("the fields after the settings change elsewhere", () => {
 
 describe("connecting the Android app", () => {
   it("shows no connection code until the user asks for it, and says that the code holds the token", async () => {
-    renderApp({ route: "/settings" });
+    renderApp({ route: "/settings/device" });
 
     expect(await screen.findByRole("button", { name: "アプリ接続用のQRコードを表示する" })).toBeInTheDocument();
     expect(within(await section("アプリの接続")).getByRole("button", { name: "アプリ接続用のQRコードを表示する" })).toBeInTheDocument();
@@ -1197,7 +1252,7 @@ describe("connecting the Android app", () => {
   });
 
   it("shows a code that holds the address of the server the browser is on, and the stored token", async () => {
-    const { user } = renderApp({ route: "/settings" });
+    const { user } = renderApp({ route: "/settings/device" });
 
     await user.click(await screen.findByRole("button", { name: "アプリ接続用のQRコードを表示する" }));
 
@@ -1217,7 +1272,7 @@ describe("connecting the Android app", () => {
       vi.spyOn(Storage.prototype, "removeItem").mockImplementation(denied),
     ];
     onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
-    const { user } = renderApp({ route: "/settings", token: null });
+    const { user } = renderApp({ route: "/settings/device", token: null });
 
     await user.type(await screen.findByLabelText("APIのトークン"), API_TOKEN);
     await user.click(screen.getByRole("button", { name: "接続する" }));
@@ -1228,7 +1283,7 @@ describe("connecting the Android app", () => {
   });
 
   it("draws the code black on white in the dark scheme too", async () => {
-    const { user } = renderApp({ route: "/settings" });
+    const { user } = renderApp({ route: "/settings/device" });
     await user.click(within(await screen.findByRole("radiogroup", { name: "配色" })).getByRole("radio", { name: "ダーク" }));
     expect(document.documentElement).toHaveAttribute("data-theme", "dark");
 
@@ -1241,7 +1296,7 @@ describe("connecting the Android app", () => {
   });
 
   it("takes the code away again when the dialog is closed", async () => {
-    const { user } = renderApp({ route: "/settings" });
+    const { user } = renderApp({ route: "/settings/device" });
     await user.click(await screen.findByRole("button", { name: "アプリ接続用のQRコードを表示する" }));
     await screen.findByRole("img", { name: "接続用のQRコード" });
 
@@ -1253,13 +1308,13 @@ describe("connecting the Android app", () => {
 
 describe("keys while the connection code is shown", () => {
   it("does not leave the settings with g a", async () => {
-    const { user, path } = renderApp({ route: "/settings" });
+    const { user, path } = renderApp({ route: "/settings/device" });
     await user.click(await screen.findByRole("button", { name: "アプリ接続用のQRコードを表示する" }));
     const dialog = await screen.findByRole("dialog", { name: "アプリを接続する" });
     within(dialog).getByRole("button", { name: "閉じる" }).focus();
     await user.keyboard("ga");
 
-    expect(path()).toBe("/settings");
+    expect(path()).toBe("/settings/device");
     expect(screen.getByRole("dialog", { name: "アプリを接続する" })).toBeInTheDocument();
   });
 });
@@ -1280,7 +1335,7 @@ describe("qrPath", () => {
 
 describe("the stored token", () => {
   it("asks before it is removed, saying that it has to be entered again", async () => {
-    const { user } = renderApp({ route: "/settings" });
+    const { user } = renderApp({ route: "/settings/device" });
 
     await user.click(await screen.findByRole("button", { name: "このブラウザーからトークンを消す" }));
 
@@ -1291,7 +1346,7 @@ describe("the stored token", () => {
   });
 
   it("is removed once confirmed, and the app asks for it again", async () => {
-    const { user } = renderApp({ route: "/settings" });
+    const { user } = renderApp({ route: "/settings/device" });
 
     await user.click(await screen.findByRole("button", { name: "このブラウザーからトークンを消す" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "消す" }));
@@ -1301,7 +1356,7 @@ describe("the stored token", () => {
   });
 
   it("stays when the removal is called off", async () => {
-    const { user } = renderApp({ route: "/settings" });
+    const { user } = renderApp({ route: "/settings/device" });
 
     await user.click(await screen.findByRole("button", { name: "このブラウザーからトークンを消す" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "やめる" }));
@@ -1316,7 +1371,7 @@ describe("the colour scheme", () => {
   const choice = async (name: string) => within(await screen.findByRole("radiogroup", { name: "配色" })).getByRole("radio", { name });
 
   it("offers following the device and the three schemes, and follows the device until the user chooses", async () => {
-    renderApp({ route: "/settings" });
+    renderApp({ route: "/settings/device" });
 
     const group = await screen.findByRole("radiogroup", { name: "配色" });
     expect(within(group).getAllByRole("radio").map((radio) => (radio as HTMLInputElement).labels?.[0]?.textContent)).toEqual([
@@ -1330,7 +1385,7 @@ describe("the colour scheme", () => {
   });
 
   it("shows the page in the chosen scheme at once, without a save", async () => {
-    const { user, requests } = renderApp({ route: "/settings" });
+    const { user, requests } = renderApp({ route: "/settings/device" });
 
     await user.click(await choice("ダークブルー"));
 
@@ -1340,7 +1395,7 @@ describe("the colour scheme", () => {
   });
 
   it("goes back to following the device", async () => {
-    const { user } = renderApp({ route: "/settings" });
+    const { user } = renderApp({ route: "/settings/device" });
 
     await user.click(await choice("ダーク"));
     await user.click(await choice("端末に従う"));
@@ -1350,19 +1405,19 @@ describe("the colour scheme", () => {
   });
 
   it("keeps the choice over a reload", async () => {
-    const first = renderApp({ route: "/settings" });
+    const first = renderApp({ route: "/settings/device" });
     await first.user.click(await choice("ダーク"));
     first.unmount();
     resetThemeState();
 
-    renderApp({ route: "/settings", server: first.server });
+    renderApp({ route: "/settings/device", server: first.server });
 
     expect(await choice("ダーク")).toBeChecked();
     expect(document.documentElement).toHaveAttribute("data-theme", "dark");
   });
 
   it("is chosen with the arrow keys", async () => {
-    const { user } = renderApp({ route: "/settings" });
+    const { user } = renderApp({ route: "/settings/device" });
     (await choice("端末に従う")).focus();
 
     await user.keyboard("{ArrowDown}");
@@ -1373,7 +1428,7 @@ describe("the colour scheme", () => {
   });
 
   it("says that the choice is kept in this browser only", async () => {
-    renderApp({ route: "/settings" });
+    renderApp({ route: "/settings/device" });
 
     expect(await section("この端末の設定")).toHaveTextContent("このブラウザーだけに保存");
     expect(await screen.findByRole("radiogroup", { name: "配色" })).toHaveAccessibleDescription(/このブラウザーだけに保存/);
@@ -1384,7 +1439,7 @@ describe("the settings of this device", () => {
   const toggle = () => screen.findByRole("checkbox", { name: "スクロールした記事を既読にする" });
 
   it("holds the colour scheme and the switch to mark read what is scrolled past, and says the server gets neither", async () => {
-    renderApp({ route: "/settings" });
+    renderApp({ route: "/settings/device" });
 
     const region = await section("この端末の設定");
     expect(within(region).getByRole("radiogroup", { name: "配色" })).toBeInTheDocument();
@@ -1395,14 +1450,14 @@ describe("the settings of this device", () => {
   });
 
   it("shows the switch off until it is chosen, and says what it does", async () => {
-    renderApp({ route: "/settings" });
+    renderApp({ route: "/settings/device" });
 
     expect(await toggle()).not.toBeChecked();
     expect(await toggle()).toHaveAccessibleDescription(/一覧の上端を越えた記事を既読にします/);
   });
 
   it("is turned on with the Space key, at once and without a save, and stays on over a reload", async () => {
-    const first = renderApp({ route: "/settings" });
+    const first = renderApp({ route: "/settings/device" });
     (await toggle()).focus();
 
     await first.user.keyboard(" ");
@@ -1413,12 +1468,12 @@ describe("the settings of this device", () => {
     first.unmount();
     resetScrollReadState();
 
-    renderApp({ route: "/settings", server: first.server });
+    renderApp({ route: "/settings/device", server: first.server });
     expect(await toggle()).toBeChecked();
   });
 
   it("holds the switch to hide the entries without unread articles, off until chosen and kept in this browser", async () => {
-    const { user, requests } = renderApp({ route: "/settings" });
+    const { user, requests } = renderApp({ route: "/settings/device" });
     const region = await section("この端末の設定");
     const hide = within(region).getByRole("checkbox", { name: "未読のない項目を左のペインで隠す" });
     expect(hide).not.toBeChecked();
@@ -1669,7 +1724,7 @@ describe("changes not saved yet", () => {
   });
 
   it("does not ask for the settings of this device", async () => {
-    const { user, path } = renderApp({ route: "/settings" });
+    const { user, path } = renderApp({ route: "/settings/device" });
 
     await user.click(within(await screen.findByRole("radiogroup", { name: "配色" })).getByRole("radio", { name: "ダーク" }));
     await user.click(screen.getByRole("checkbox", { name: "スクロールした記事を既読にする" }));

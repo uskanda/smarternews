@@ -63,7 +63,12 @@ export function RunsPage() {
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-surface">
       <header className="flex flex-wrap items-center justify-between gap-md border-b border-outline px-lg py-md md:px-2xl">
-        <h1 className="type-headline-md">実行履歴</h1>
+        <div className="flex flex-wrap items-baseline gap-x-lg gap-y-xs">
+          <h1 className="type-headline-md">実行履歴</h1>
+          <Link to="/settings/operations" className="tap type-body-md text-primary underline underline-offset-4">
+            プロバイダーと利用量
+          </Link>
+        </div>
         <label className="flex items-center gap-sm type-body-md">
           カテゴリ
           <select
