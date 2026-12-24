@@ -1042,11 +1042,18 @@ function searchConditions(query: Pick<ArticleSearchQuery, "q" | "category" | "fe
   where: string;
   params: Array<string | number>;
 } {
-  const terms = parseSearchTerms(query.q);
+  const text = textConditions(query.q);
+  const rest = listConditions(query);
+  return { terms: text.terms, where: [...text.where, ...rest.where].join(" AND "), params: [...text.params, ...rest.params] };
+}
+
+/** The part of a search that reads the search index only: which articles `a` have every term of the query. */
+function textConditions(q: string): { terms: string[]; where: string[]; params: string[] } {
+  const terms = parseSearchTerms(q);
   const long = terms.filter((term) => charCount(term) > SHORT_TERM_CHARS);
   const short = terms.filter((term) => charCount(term) <= SHORT_TERM_CHARS);
   const where: string[] = [];
-  const params: Array<string | number> = [];
+  const params: string[] = [];
   if (long.length > 0) {
     where.push("a.id IN (SELECT rowid FROM article_search WHERE article_search MATCH ?)");
     params.push(long.map(ftsPhrase).join(" "));
@@ -1055,6 +1062,13 @@ function searchConditions(query: Pick<ArticleSearchQuery, "q" | "category" | "fe
     where.push("(SELECT s.text FROM article_search s WHERE s.rowid = a.id) LIKE ? ESCAPE '\\'");
     params.push(likePattern(term));
   }
+  return { terms, where, params };
+}
+
+/** The part of a search that reads the articles themselves: what is hidden, the scope, and the flags asked for. */
+function listConditions(query: Pick<ArticleSearchQuery, "category" | "feed" | "unread" | "starred">): { where: string[]; params: number[] } {
+  const where: string[] = [];
+  const params: number[] = [];
   where.push(`NOT ${hiddenByFilters("a")}`);
   // A duplicate is found with its own feed and among the starred, as it is listed.
   if (query.feed === undefined && query.starred !== "true") where.push(`NOT ${hiddenDuplicate("a")}`);
@@ -1068,7 +1082,7 @@ function searchConditions(query: Pick<ArticleSearchQuery, "q" | "category" | "fe
   }
   if (query.unread === "true") where.push("a.is_read = 0");
   if (query.starred === "true") where.push("a.starred = 1");
-  return { terms, where: where.join(" AND "), params };
+  return { where, params };
 }
 
 /**
@@ -1346,26 +1360,89 @@ export function getCounts(db: Database, now: string): Counts {
   return counts;
 }
 
+/** What a connection remembers of the saved searches between two counts. */
+interface SearchMatchCache {
+  /** Goes up with every change this connection makes to what the search index holds. */
+  changes: number;
+  /** Per saved search, the articles that have every term of its query, and what they were read from. */
+  matches: Map<number, { query: string; changes: number; dataVersion: number; ids: string }>;
+}
+const searchMatchCaches = new WeakMap<Database, SearchMatchCache>();
+
+/** The tables and changes that rewrite a row of the search index, as the triggers of the index name them. */
+const SEARCH_INDEX_CHANGES = [
+  ["article_insert", "AFTER INSERT ON articles"],
+  ["article_update", "AFTER UPDATE OF origin, title, translated_title, summary, auto_summary, body, content_text, impact, event_venue ON articles"],
+  ["article_delete", "AFTER DELETE ON articles"],
+  ["annotation_insert", "AFTER INSERT ON annotations"],
+  ["annotation_update", "AFTER UPDATE OF quote, note ON annotations"],
+  ["annotation_delete", "AFTER DELETE ON annotations"],
+] as const;
+
+/**
+ * The cache of the connection, with the triggers that tell it of a change to the search index. The triggers are
+ * temporary: they belong to this connection and hear its changes only. What another connection commits shows
+ * in `PRAGMA data_version`. A change that is rolled back is heard too, and only costs a search more.
+ */
+function searchMatchCache(db: Database): SearchMatchCache {
+  let cache = searchMatchCaches.get(db);
+  if (!cache) {
+    const created: SearchMatchCache = { changes: 0, matches: new Map() };
+    db.function("sn_search_index_changed", () => {
+      created.changes += 1;
+      return 0;
+    });
+    searchMatchCaches.set(db, (cache = created));
+  }
+  // Dropping a table drops its triggers. Without them nothing kept can be trusted.
+  const hooked = db.prepare("SELECT count(*) AS n FROM temp.sqlite_master WHERE type = 'trigger' AND name LIKE 'sn_search_index_changed_%'").get();
+  if (num(hooked?.n ?? 0) < SEARCH_INDEX_CHANGES.length) {
+    for (const [name, change] of SEARCH_INDEX_CHANGES) {
+      db.exec(`CREATE TEMP TRIGGER IF NOT EXISTS sn_search_index_changed_${name} ${change} BEGIN SELECT sn_search_index_changed(); END`);
+    }
+    cache.changes += 1;
+  }
+  return cache;
+}
+
 /**
  * Per saved search, how many results it has opened unread only: the conditions of the search itself, so that
- * the count and the list agree, ended events included. One count over the search index per saved search.
+ * the count and the list agree, ended events included.
+ *
+ * Which articles have the terms of a search is read from the search index once and kept until the index changes:
+ * that is the slow part, and it does not depend on what is read, starred or hidden. The count itself is taken
+ * anew every time, over the articles kept. Inside a transaction nothing is kept: it may be rolled back.
  */
 function countSavedSearches(db: Database): Counts["savedSearches"] {
-  return db
-    .prepare("SELECT id, query, category_id, feed_id FROM saved_searches ORDER BY position, id")
-    .all()
-    .map((row) => {
-      const category = numOrNull(row.category_id);
-      const feed = numOrNull(row.feed_id);
-      const { where, params } = searchConditions({
-        q: str(row.query),
-        ...(category !== null ? { category } : {}),
-        ...(feed !== null ? { feed } : {}),
-        unread: "true",
-      });
-      const counted = db.prepare(`SELECT count(*) AS n FROM articles a WHERE ${where}`).get(...params);
-      return { id: num(row.id), unread: num(counted?.n ?? 0) };
-    });
+  const rows = db.prepare("SELECT id, query, category_id, feed_id FROM saved_searches ORDER BY position, id").all();
+  if (rows.length === 0) return [];
+  const cache = searchMatchCache(db);
+  const dataVersion = num(db.prepare("PRAGMA data_version").get()?.data_version ?? 0);
+  const listed = new Set(rows.map((row) => num(row.id)));
+  for (const id of cache.matches.keys()) if (!listed.has(id)) cache.matches.delete(id);
+  return rows.map((row) => {
+    const id = num(row.id);
+    const query = str(row.query);
+    const category = numOrNull(row.category_id);
+    const feed = numOrNull(row.feed_id);
+    const text = textConditions(query);
+    const rest = listConditions({ ...(category !== null ? { category } : {}), ...(feed !== null ? { feed } : {}), unread: "true" });
+    // A query without a term finds every article: there is nothing to keep.
+    if (text.where.length === 0 || db.isTransaction) {
+      const counted = db.prepare(`SELECT count(*) AS n FROM articles a WHERE ${[...text.where, ...rest.where].join(" AND ")}`).get(...text.params, ...rest.params);
+      return { id, unread: num(counted?.n ?? 0) };
+    }
+    let kept = cache.matches.get(id);
+    if (!kept || kept.query !== query || kept.changes !== cache.changes || kept.dataVersion !== dataVersion) {
+      const found = db.prepare(`SELECT json_group_array(a.id) AS ids FROM articles a WHERE ${text.where.join(" AND ")}`).get(...text.params);
+      kept = { query, changes: cache.changes, dataVersion, ids: str(found?.ids ?? "[]") };
+      cache.matches.set(id, kept);
+    }
+    const counted = db
+      .prepare(`SELECT count(*) AS n FROM articles a WHERE a.id IN (SELECT value FROM json_each(?)) AND ${rest.where.join(" AND ")}`)
+      .get(kept.ids, ...rest.params);
+    return { id, unread: num(counted?.n ?? 0) };
+  });
 }
 
 /** The newest articles for a feed, events that have ended left out. `categoryId` null means every enabled category. */
