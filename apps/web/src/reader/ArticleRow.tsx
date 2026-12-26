@@ -28,8 +28,8 @@ export const ArticleRow = memo(function ArticleRow({
   article: ArticleSummary;
   to: string;
   selected: boolean;
-  /** The category of a generated article, the feed of a feed article. */
-  sourceName: string;
+  /** The category of a generated article, the feed of a feed article. Null where every row would say the same. */
+  sourceName: string | null;
   timeZone: string;
   /** The time of now in milliseconds, rounded to the minute so that the rows are drawn again once a minute at most. */
   now: number;
@@ -96,7 +96,7 @@ export const ArticleRow = memo(function ArticleRow({
             {article.revision > 0 ? <Badge>更新</Badge> : null}
             {article.unconfirmed ? <Badge tone="warning">未確認</Badge> : null}
             {article.starred ? <StarMark /> : null}
-            <span className="max-w-[10em] truncate">{sourceName}</span>
+            {sourceName !== null ? <span className="max-w-[10em] truncate">{sourceName}</span> : null}
             <span className="tabular-nums">{shownTime}</span>
           </span>
         </Link>
@@ -128,7 +128,7 @@ export const ArticleRow = memo(function ArticleRow({
           </span>
         )}
         <span className="flex flex-wrap items-center gap-x-md gap-y-xs type-label-sm text-on-surface-muted">
-          <span>{sourceName}</span>
+          {sourceName !== null ? <span>{sourceName}</span> : null}
           <span className="tabular-nums">{shownTime}</span>
           {article.origin === "generated" ? <span>出典{article.refCount}件</span> : null}
           {article.revision > 0 ? <Badge>更新</Badge> : null}

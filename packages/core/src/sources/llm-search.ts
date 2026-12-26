@@ -2,7 +2,7 @@ import type { Kind } from "../api.ts";
 import type { PageFetcher } from "../fetch/pages.ts";
 import { normalizeUrl, siteHost } from "../fetch/url.ts";
 import type { CallBudget, TaskRunner } from "../llm/runner.ts";
-import { extractArticle } from "./extract.ts";
+import { extractArticleOffThread } from "./extract-thread.ts";
 import type { RawCandidate } from "./types.ts";
 
 export interface LlmSearchDeps {
@@ -54,7 +54,7 @@ export async function collectLlmSearch(deps: LlmSearchDeps, input: LlmSearchInpu
     if (deps.isSeen(url)) continue;
     const page = await deps.pages.fetchPage(url);
     if (!page.ok) continue;
-    const extracted = extractArticle(page.html, page.url);
+    const extracted = await extractArticleOffThread(page.html, page.url);
     if (input.kind === "news") {
       if (!extracted.publishedAt) continue;
       if (input.since && extracted.publishedAt < input.since) continue;

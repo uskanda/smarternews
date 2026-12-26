@@ -20,6 +20,7 @@ describe("getSettings", () => {
       removeDuplicates: true,
       staleFeedDays: 60,
       digestSchedule: ["07:00", "19:00"],
+      defaultSort: "newest",
     });
   });
 });

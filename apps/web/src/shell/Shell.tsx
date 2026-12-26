@@ -8,6 +8,7 @@ import {
   listKey,
   nextEventCategory,
   parseListKey,
+  providerFailureLabel,
   SAVED_SEARCHES_LABEL,
   stepTarget,
   type FeedState,
@@ -17,7 +18,7 @@ import {
 } from "@smarternews/client";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { useArticle, useAttention, useCategories, useCounts, useFeeds, useProviders, useSavedSearches } from "../api/queries.ts";
+import { useArticle, useAttention, useCategories, useCounts, useFeeds, useLatestDigest, useProviders, useSavedSearches } from "../api/queries.ts";
 import { useApp } from "../app/context.ts";
 import { unfold, useCollapsed } from "../lib/collapsed.ts";
 import { useFetchAllCompletion, useFetchAllFeedsNow } from "../lib/fetch-now.ts";
@@ -128,11 +129,14 @@ function NavItem({
   label,
   count,
   attention,
+  fresh = false,
   onNavigate,
 }: {
   to: string;
   label: string;
   count?: number;
+  /** True while there is something behind the entry that was never opened: said beside the name as "新着". */
+  fresh?: boolean;
   /** The attention items not yet dismissed, shown in the warning colour and read out as what they are. */
   attention?: number;
   onNavigate?: () => void;
@@ -141,6 +145,13 @@ function NavItem({
     <NavLink to={to} onClick={onNavigate} className={({ isActive }) => `${ITEM} ${isActive ? "bg-selected font-semibold" : ""}`}>
       <span className="min-w-0 truncate">{label}</span>
       {count ? <span className="tabular-nums text-on-surface-muted">{count}</span> : null}
+      {fresh ? (
+        <>
+          {/* Read out apart from the name: the two would otherwise run together as one word. */}
+          <span className="sr-only">、</span>
+          <span className="shrink-0 type-label-sm text-primary">新着</span>
+        </>
+      ) : null}
       {attention ? (
         <>
           {/* Read out apart from the name, and as what the number counts. */}
@@ -217,7 +228,7 @@ function ListItem({
 }: {
   entry: NavEntry;
   to: string;
-  /** For a feed: its icon, or null for none. Left out for every other entry, which has no frame for one. */
+  /** For an entry below a category: the icon of a feed, or null for none. Left out for every other entry, which has no frame for one. */
   icon?: string | null;
   count?: number;
   /** True for a folded category whose hidden entry is the one that is open: the row shows where the reader is. */
@@ -279,6 +290,9 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
   const { shown: model, pathOf: pathOfTarget, failed } = useNavModels();
   const feeds = useFeeds().data;
   const attention = useAttention().data?.count ?? 0;
+  // The latest digest of a period that no screen has shown in full yet.
+  const latestDigest = useLatestDigest().data;
+  const freshDigest = latestDigest != null && latestDigest.openedAt === null;
   const collapsed = useCollapsed();
   const { pathname } = useLocation();
   const pathOf = (entry: NavEntry) => pathOfTarget(entry.target) ?? "/unread";
@@ -288,7 +302,7 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
   const savedIds = model.savedSearches.flatMap((entry) => (entry.target.type === "savedSearch" ? [entry.target.savedSearchId] : []));
 
   const navigate = useNavigate();
-  const element = useRef<HTMLElement>(null);
+  const element = useRef<HTMLDivElement>(null);
   const move = useNavMoves();
   const { drag, onPointerDown } = useNavDrag({
     nav: element,
@@ -311,113 +325,123 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
   );
 
   return (
-    <nav
-      ref={element}
-      aria-label="項目"
-      onPointerDown={onPointerDown}
-      onDragStart={(event) => event.preventDefault()}
-      className="relative flex h-full flex-col gap-lg overflow-y-auto bg-background p-sm"
-    >
-      <SearchBox onNavigate={onNavigate} />
-      <NavFetchFailure failed={failed} />
-      <ul className="flex flex-col gap-px">
-        {model.views.map((entry) => (
-          <li key={listKey(entry.target)} className="flex">
-            {/* Beside "スター" stands the number of starred articles, not of unread ones. */}
-            <ListItem entry={entry} to={pathOf(entry)} count={entry.target.type === "starred" ? model.starred : entry.unread} onNavigate={onNavigate} />
+    <nav aria-label="項目" className="flex h-full flex-col bg-background">
+      {/* The lists scroll in here. The management pages below stay in view however many feeds there are. */}
+      <div
+        ref={element}
+        onPointerDown={onPointerDown}
+        onDragStart={(event) => event.preventDefault()}
+        className="relative flex min-h-0 flex-1 flex-col gap-lg overflow-y-auto p-sm"
+      >
+        <SearchBox onNavigate={onNavigate} />
+        <NavFetchFailure failed={failed} />
+        <ul className="flex flex-col gap-px">
+          {model.views.map((entry) => (
+            <li key={listKey(entry.target)} className="flex">
+              {/* Beside "スター" stands the number of starred articles, not of unread ones. */}
+              <ListItem entry={entry} to={pathOf(entry)} count={entry.target.type === "starred" ? model.starred : entry.unread} onNavigate={onNavigate} />
+            </li>
+          ))}
+          {/* Not a list of articles: it stays below 注釈, and Shift+J and Shift+K pass it by. */}
+          <li className="flex">
+            <NavItem to="/digests" label="ダイジェスト" fresh={freshDigest} onNavigate={onNavigate} />
           </li>
-        ))}
-        {/* Not a list of articles: it stays below 注釈, and Shift+J and Shift+K pass it by. */}
-        <li className="flex">
-          <NavItem to="/digests" label="ダイジェスト" onNavigate={onNavigate} />
-        </li>
-      </ul>
-      {model.savedSearches.length > 0 ? (
+        </ul>
+        {model.savedSearches.length > 0 ? (
+          <div className="flex flex-col gap-px">
+            <h2 id={savedHeading} className="px-sm pb-xs type-label-sm text-on-surface-muted">
+              {SAVED_SEARCHES_LABEL}
+            </h2>
+            <ul aria-labelledby={savedHeading} className="flex flex-col gap-px">
+              {model.savedSearches.map((entry) => (
+                <li key={listKey(entry.target)} onKeyDown={openEntryMenu} className="flex">
+                  <SavedSearchMenu entry={entry} shown={savedIds}>
+                    <ListItem entry={entry} to={pathOf(entry)} onNavigate={onNavigate} />
+                  </SavedSearchMenu>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <div className="flex flex-col gap-px">
-          <h2 id={savedHeading} className="px-sm pb-xs type-label-sm text-on-surface-muted">
-            {SAVED_SEARCHES_LABEL}
-          </h2>
-          <ul aria-labelledby={savedHeading} className="flex flex-col gap-px">
-            {model.savedSearches.map((entry) => (
-              <li key={listKey(entry.target)} onKeyDown={openEntryMenu} className="flex">
-                <SavedSearchMenu entry={entry} shown={savedIds}>
-                  <ListItem entry={entry} to={pathOf(entry)} onNavigate={onNavigate} />
-                </SavedSearchMenu>
-              </li>
-            ))}
+          <div className="flex items-center justify-between gap-sm px-sm pb-xs">
+            <h2 className="type-label-sm text-on-surface-muted">カテゴリ</h2>
+            {feeds && feeds.length > 0 ? <FetchAllButton /> : null}
+          </div>
+          <ul className="flex flex-col gap-px">
+            {model.groups.map((group) => {
+              const key = listKey(group.entry.target);
+              const folded = collapsed.isCollapsed(key);
+              const childIsCurrent = group.children.some((child) => isOnList(pathOf(child), pathname));
+              return (
+                <li key={key} data-drop-over={drag?.over?.key === key ? drag.over.state : undefined} className="nav-group flex flex-col gap-px">
+                  <div
+                    data-nav-key={key}
+                    data-dragging={drag?.key === key ? "" : undefined}
+                    onKeyDown={openEntryMenu}
+                    className="nav-row flex items-center"
+                  >
+                    {group.children.length > 0 ? (
+                      <button
+                        type="button"
+                        aria-expanded={!folded}
+                        aria-controls={`nav-group-${key}`}
+                        aria-label={`${group.entry.label}の下の項目`}
+                        onClick={() => collapsed.toggle(key)}
+                        className="nav-fold flex shrink-0 items-center justify-center self-stretch rounded-sm text-on-surface-muted"
+                      >
+                        <span aria-hidden="true" className={`inline-block type-label-sm ${folded ? "-rotate-90" : ""}`}>
+                          ▾
+                        </span>
+                      </button>
+                    ) : foldable ? (
+                      <span aria-hidden="true" className="nav-fold shrink-0" />
+                    ) : null}
+                    {menu(
+                      group.entry,
+                      <ListItem
+                        entry={group.entry}
+                        to={pathOf(group.entry)}
+                        holdsCurrent={folded && childIsCurrent}
+                        // Folded, the feeds below cannot show their marks: the row shows the strongest of them.
+                        state={folded ? group.childState : undefined}
+                        stateLabel={group.childState ? HIDDEN_STATE_LABEL[group.childState] : undefined}
+                        onNavigate={onNavigate}
+                      />,
+                    )}
+                  </div>
+                  {group.children.length > 0 ? (
+                    <ul id={`nav-group-${key}`} hidden={folded} className={folded ? "" : "flex flex-col gap-px"}>
+                      {folded
+                        ? null
+                        : group.children.map((child) => (
+                            <li
+                              key={listKey(child.target)}
+                              data-nav-key={listKey(child.target)}
+                              data-dragging={drag?.key === listKey(child.target) ? "" : undefined}
+                              onKeyDown={openEntryMenu}
+                              className="nav-row nav-child flex"
+                            >
+                              {/* Every entry below a category has the frame of an icon, so that their names start at one place. */}
+                              {menu(child, <ListItem entry={child} to={pathOf(child)} icon={iconOf(child) ?? null} onNavigate={onNavigate} />)}
+                            </li>
+                          ))}
+                    </ul>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         </div>
-      ) : null}
-      <div className="flex flex-col gap-px">
-        <div className="flex items-center justify-between gap-sm px-sm pb-xs">
-          <h2 className="type-label-sm text-on-surface-muted">カテゴリ</h2>
-          {feeds && feeds.length > 0 ? <FetchAllButton /> : null}
-        </div>
-        <ul className="flex flex-col gap-px">
-          {model.groups.map((group) => {
-            const key = listKey(group.entry.target);
-            const folded = collapsed.isCollapsed(key);
-            const childIsCurrent = group.children.some((child) => isOnList(pathOf(child), pathname));
-            return (
-              <li key={key} data-drop-over={drag?.over?.key === key ? drag.over.state : undefined} className="nav-group flex flex-col gap-px">
-                <div
-                  data-nav-key={key}
-                  data-dragging={drag?.key === key ? "" : undefined}
-                  onKeyDown={openEntryMenu}
-                  className="nav-row flex items-center"
-                >
-                  {group.children.length > 0 ? (
-                    <button
-                      type="button"
-                      aria-expanded={!folded}
-                      aria-controls={`nav-group-${key}`}
-                      aria-label={`${group.entry.label}の下の項目`}
-                      onClick={() => collapsed.toggle(key)}
-                      className="nav-fold flex shrink-0 items-center justify-center self-stretch rounded-sm text-on-surface-muted"
-                    >
-                      <span aria-hidden="true" className={`inline-block type-label-sm ${folded ? "-rotate-90" : ""}`}>
-                        ▾
-                      </span>
-                    </button>
-                  ) : foldable ? (
-                    <span aria-hidden="true" className="nav-fold shrink-0" />
-                  ) : null}
-                  {menu(
-                    group.entry,
-                    <ListItem
-                      entry={group.entry}
-                      to={pathOf(group.entry)}
-                      holdsCurrent={folded && childIsCurrent}
-                      // Folded, the feeds below cannot show their marks: the row shows the strongest of them.
-                      state={folded ? group.childState : undefined}
-                      stateLabel={group.childState ? HIDDEN_STATE_LABEL[group.childState] : undefined}
-                      onNavigate={onNavigate}
-                    />,
-                  )}
-                </div>
-                {group.children.length > 0 ? (
-                  <ul id={`nav-group-${key}`} hidden={folded} className={folded ? "" : "flex flex-col gap-px"}>
-                    {folded
-                      ? null
-                      : group.children.map((child) => (
-                          <li
-                            key={listKey(child.target)}
-                            data-nav-key={listKey(child.target)}
-                            data-dragging={drag?.key === listKey(child.target) ? "" : undefined}
-                            onKeyDown={openEntryMenu}
-                            className="nav-row nav-child flex"
-                          >
-                            {menu(child, <ListItem entry={child} to={pathOf(child)} icon={iconOf(child)} onNavigate={onNavigate} />)}
-                          </li>
-                        ))}
-                  </ul>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+        {drag && drag.lineTop !== null ? <div data-drop-line aria-hidden="true" className="nav-drop-line" style={{ top: `${drag.lineTop}px` }} /> : null}
+        {drag ? (
+          // What is being dragged, carried beside the pointer so that it is plain that something is held.
+          <div data-drag-ghost aria-hidden="true" className="nav-drag-ghost type-body-md" style={{ left: `${drag.x + 12}px`, top: `${drag.y + 8}px` }}>
+            {drag.label}
+          </div>
+        ) : null}
       </div>
-      <div className="flex flex-col gap-px">
+      <div className="flex shrink-0 flex-col gap-px border-t border-outline p-sm">
         <h2 className="px-sm pb-xs type-label-sm text-on-surface-muted">管理</h2>
         <ul className="flex flex-col gap-px">
           <li className="flex">
@@ -428,13 +452,6 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
           </li>
         </ul>
       </div>
-      {drag && drag.lineTop !== null ? <div data-drop-line aria-hidden="true" className="nav-drop-line" style={{ top: `${drag.lineTop}px` }} /> : null}
-      {drag ? (
-        // What is being dragged, carried beside the pointer so that it is plain that something is held.
-        <div data-drag-ghost aria-hidden="true" className="nav-drag-ghost type-body-md" style={{ left: `${drag.x + 12}px`, top: `${drag.y + 8}px` }}>
-          {drag.label}
-        </div>
-      ) : null}
       <FeedDeletionDialog
         feed={leavingFeed}
         pauseWhere="設定の購読フィード"
@@ -578,8 +595,29 @@ function BudgetWarning() {
   return (
     <div role="status" aria-label="月の予算の警告" className="flex flex-wrap items-baseline gap-x-md gap-y-xs border-b border-warning bg-surface px-lg py-sm type-body-md text-warning">
       <span>{text}</span>
-      <Link to="/settings#providers" className="underline underline-offset-2">
-        プロバイダーの設定
+      <Link to="/settings/operations#providers" className="underline underline-offset-2">
+        プロバイダーの状態
+      </Link>
+    </div>
+  );
+}
+
+/**
+ * The warning above every page while the latest calls of a provider all failed: nothing is generated until it
+ * answers again, and the lists alone do not show that.
+ */
+function ProviderFailureWarning() {
+  const status = useProviders().data;
+  const text = status ? providerFailureLabel(status.providers) : null;
+  if (!text) return null;
+  return (
+    <div role="status" aria-label="プロバイダーの失敗の警告" className="flex flex-wrap items-baseline gap-x-md gap-y-xs border-b border-error bg-surface px-lg py-sm type-body-md text-error">
+      <span>{text}</span>
+      <Link to="/runs" className="underline underline-offset-2">
+        実行履歴
+      </Link>
+      <Link to="/settings/operations#providers" className="underline underline-offset-2">
+        プロバイダーの状態
       </Link>
     </div>
   );
@@ -694,6 +732,7 @@ export function Shell() {
             <span className="type-label-md">smarternews</span>
           </header>
         ) : null}
+        <ProviderFailureWarning />
         <BudgetWarning />
         <main id="content" tabIndex={-1} className="min-h-0 flex-1 focus:outline-none">
           <Outlet />

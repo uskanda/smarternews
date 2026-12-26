@@ -1,3 +1,4 @@
+import type { TopicMisses } from "../api.ts";
 import { DomainError, notFound } from "../errors.ts";
 import type { Database } from "./database.ts";
 import { num, numOrNull, str } from "./rows.ts";
@@ -59,6 +60,32 @@ export function recentMissTitles(db: Database, topicId: number, now: string): st
     )
     .all(topicId, since, MISS_LIMIT)
     .map((row) => str(row.title));
+}
+
+/**
+ * The misses of the topic that its next interpretation reads, as `recentMissTitles` chooses them, each with
+ * whether it was marked after the topic's last interpretation.
+ */
+export function listTopicMisses(db: Database, topicId: number, now: string): TopicMisses {
+  if (!db.prepare("SELECT 1 FROM topics WHERE id = ?").get(topicId)) throw notFound("topic", topicId);
+  const since = new Date(Date.parse(now) - MISS_WINDOW_DAYS * DAY).toISOString();
+  const items = db
+    .prepare(
+      `SELECT m.id, m.article_id, m.title, m.marked_at,
+              (t.interpreted_at IS NULL OR m.marked_at > t.interpreted_at) AS since_interpretation
+         FROM misses m JOIN miss_topics mt ON mt.miss_id = m.id JOIN topics t ON t.id = mt.topic_id
+        WHERE mt.topic_id = ? AND m.marked_at >= ?
+        ORDER BY m.marked_at DESC, m.id DESC LIMIT ?`,
+    )
+    .all(topicId, since, MISS_LIMIT)
+    .map((row) => ({
+      id: num(row.id),
+      articleId: numOrNull(row.article_id),
+      title: str(row.title),
+      markedAt: str(row.marked_at),
+      sinceInterpretation: num(row.since_interpretation) === 1,
+    }));
+  return { items };
 }
 
 /** The misses kept, newest first, with the topics they were marked for. */

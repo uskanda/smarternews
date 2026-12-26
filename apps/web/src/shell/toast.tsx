@@ -6,6 +6,8 @@ export interface Toast {
   message: string;
   /** One follow-up the user may take while the message is shown, such as undoing what just happened. */
   action?: { label: string; run: () => void };
+  /** A second follow-up, shown after the first, such as going on to where the cause can be mended. It has no key. */
+  more?: { label: string; run: () => void };
   durationMs?: number;
 }
 
@@ -47,14 +49,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     if (on) clearTimeout(timer.current);
     else if (toast) count(toast);
   }
-  function act() {
-    toast?.action?.run();
+  function act(which: "action" | "more" = "action") {
+    toast?.[which]?.run();
     clearTimeout(timer.current);
     holds.current = { pointer: false, focus: false };
     setToast(null);
   }
 
-  useHotkeys({ z: toast?.action ? act : undefined });
+  useHotkeys({ z: toast?.action ? () => act() : undefined });
 
   return (
     <ToastContext value={value}>
@@ -64,7 +66,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toast ? (
           <div
             role="status"
-            className="pointer-events-auto flex items-center gap-md rounded-md border border-outline-strong bg-surface px-lg py-sm type-body-md text-on-surface"
+            className="pointer-events-auto flex flex-wrap items-center gap-x-md gap-y-xs rounded-md border border-outline-strong bg-surface px-lg py-sm type-body-md text-on-surface"
             onMouseEnter={() => hold("pointer", true)}
             onMouseLeave={() => hold("pointer", false)}
             onFocus={() => hold("focus", true)}
@@ -74,8 +76,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           >
             <span>{toast.message}</span>
             {toast.action ? (
-              <Button variant="quiet" aria-keyshortcuts="z" onClick={act}>
+              <Button variant="quiet" aria-keyshortcuts="z" onClick={() => act()}>
                 {toast.action.label}
+              </Button>
+            ) : null}
+            {toast.more ? (
+              <Button variant="quiet" onClick={() => act("more")}>
+                {toast.more.label}
               </Button>
             ) : null}
           </div>

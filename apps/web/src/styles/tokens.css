@@ -52,7 +52,7 @@
   --spacing-measure-article: 52em;
   --spacing-touch: 44px;
   --spacing-touch-android: 48px;
-  --spacing-drawer: 12.5rem;
+  --spacing-drawer: 25rem;
 }
 
 /* Until the user chooses a colour scheme, the dark blue values replace the light ones on a device that asks for a dark one. */

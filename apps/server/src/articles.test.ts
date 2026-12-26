@@ -1,4 +1,4 @@
-import { reviseArticle } from "@smarternews/core";
+import { attentionListSchema, reviseArticle, topicMissesSchema } from "@smarternews/core";
 import { seedFeed, seedFeedArticle } from "@smarternews/core/testing";
 import { describe, expect, it } from "vitest";
 import { testServer } from "./testing.ts";
@@ -331,6 +331,29 @@ describe("read state and stars", () => {
 });
 
 describe("misses", () => {
+  it("lists the misses of a topic that its next interpretation reads, and points the topic out after three", async () => {
+    const s = testServer();
+    const category = s.category();
+    const topic = await (await s.post(`/api/v1/categories/${category.id}/topics`, { text: "Vulnerabilities", interpretation: { queries: ["q"], criteria: "c" } })).json();
+    const ids = ["One", "Two", "Three"].map((title) => s.article(category.id, { title, topicIds: [topic.id] }));
+    for (const id of ids) {
+      s.clock.advance(60_000);
+      await s.patch(`/api/v1/articles/${id}`, { missed: true });
+    }
+
+    const response = await s.get(`/api/v1/topics/${topic.id}/misses`);
+
+    expect(response.status).toBe(200);
+    expect(topicMissesSchema.parse(await response.json()).items.map((miss) => [miss.title, miss.articleId, miss.sinceInterpretation])).toEqual([
+      ["Three", ids[2], true],
+      ["Two", ids[1], true],
+      ["One", ids[0], true],
+    ]);
+    expect((await s.get("/api/v1/topics/9999/misses")).status).toBe(404);
+    const attention = attentionListSchema.parse(await (await s.get("/api/v1/attention")).json());
+    expect(attention.items).toEqual([expect.objectContaining({ kind: "misses", topicId: topic.id, misses: 3 })]);
+  });
+
   it("marks a generated article as a miss and read, and counts it on its topic", async () => {
     const s = testServer();
     const category = s.category();

@@ -1,4 +1,4 @@
-import type { Settings, SettingsUpdate } from "../api.ts";
+import type { DefaultSort, Settings, SettingsUpdate } from "../api.ts";
 import { DomainError } from "../errors.ts";
 import type { Database } from "./database.ts";
 import { bool, num, str } from "./rows.ts";
@@ -34,6 +34,7 @@ export function getSettings(db: Database, defaultTimeZone: string = systemTimeZo
     removeDuplicates: bool(row.remove_duplicates),
     staleFeedDays: num(row.stale_feed_days),
     digestSchedule: JSON.parse(str(row.digest_schedule)) as string[],
+    defaultSort: str(row.default_sort) as DefaultSort,
   };
 }
 
@@ -47,7 +48,7 @@ export function updateSettings(db: Database, patch: SettingsUpdate): Settings {
   db.prepare(
     `UPDATE settings SET reader_info = ?, output_language = ?, time_zone = ?, search_language = ?, search_region = ?,
             feed_interval_minutes = ?, advance_after_mark_all = ?, remove_duplicates = ?,
-            stale_feed_days = ?, digest_schedule = ?
+            stale_feed_days = ?, digest_schedule = ?, default_sort = ?
       WHERE id = 1`,
   ).run(
     next.readerInfo,
@@ -61,6 +62,7 @@ export function updateSettings(db: Database, patch: SettingsUpdate): Settings {
     next.staleFeedDays,
     // Kept in the order of the day, once each, as a category's schedule is shown.
     JSON.stringify([...new Set(next.digestSchedule)].sort()),
+    next.defaultSort,
   );
   return getSettings(db);
 }

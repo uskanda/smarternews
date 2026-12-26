@@ -15,6 +15,7 @@ const base: AttentionItem = {
   engine: null,
   query: null,
   since: null,
+  misses: null,
 };
 
 describe("attentionText", () => {
@@ -44,6 +45,17 @@ describe("attentionText", () => {
     expect(attentionText({ ...base, kind: "google-unresolved", categoryId: null, categoryName: null, topicId: null, topicText: null, runId: null })).toBe(
       "Google Newsの転送用URLを、3回の実行で続けて1件も解決できませんでした。記事は本文のない要約になります。",
     );
+  });
+});
+
+describe("the misses of a topic", () => {
+  it("says how many misses wait for the next interpretation, and leads to the topic's editor", () => {
+    const item: AttentionItem = { ...base, kind: "misses", runId: null, runStatus: null, misses: 4 };
+
+    expect(attentionText(item)).toBe(
+      "セキュリティのトピック「悪用された脆弱性」で、前の解釈のあとに外れの印を付けた記事が4件あります。解釈し直すと、判定基準に反映されます。",
+    );
+    expect(attentionLink(item)).toEqual({ to: "/settings/categories/3#topic-7", label: "トピックを見直す" });
   });
 });
 

@@ -59,6 +59,7 @@ import {
   topicStatsSchema,
   siteStatsSchema,
   blockedSiteSchema,
+  topicMissesSchema,
   topicVersionSchema,
   categoryVersionSchema,
   topicTrialSchema,
@@ -135,6 +136,7 @@ import {
   type SiteStats,
   type BlockedSite,
   type TopicUpdate,
+  type TopicMisses,
   type TopicVersion,
   type CategoryVersion,
   type TopicRewriteResult,
@@ -296,6 +298,8 @@ export function createApi(options: ApiOptions) {
     updateTopic: (id: number, patch: TopicUpdate): Promise<Topic> => json(topicSchema, `/topics/${id}`, body("PATCH", patch)),
     /** Has the topic interpreted again before the next run of its category. */
     interpretTopic: (id: number): Promise<Topic> => json(topicSchema, `/topics/${id}/interpret`, { method: "POST" }),
+    /** The misses of the topic that its next interpretation reads, newest first. */
+    topicMisses: (id: number): Promise<TopicMisses> => json(topicMissesSchema, `/topics/${id}/misses`),
     /** Puts the topic's web search by the model, cut to once a day, back to every run. */
     restoreLlmSearch: (id: number): Promise<Topic> => json(topicSchema, `/topics/${id}/llm-search/restore`, { method: "POST" }),
     deleteTopic: async (id: number): Promise<void> => void (await request(`/topics/${id}`, { method: "DELETE" })),
@@ -473,6 +477,10 @@ export function createApi(options: ApiOptions) {
     /** The digests, the latest first, and whether one is being made. */
     digests: (filter: DigestListQuery = {}): Promise<DigestList> => json(digestListSchema, `/digests${query(filter)}`),
     digest: (id: number): Promise<Digest> => json(digestSchema, `/digests/${id}`),
+    /** Records that the digest was opened on a screen. Answers when it was first opened. */
+    openDigest: (id: number): Promise<{ openedAt: string }> => json(z.object({ openedAt: z.string() }), `/digests/${id}/open`, { method: "POST" }),
+    /** Marks read the unread articles of the period of a digest. Undone with `markUnread`, as marking all as read is. */
+    markDigestRead: (id: number): Promise<MarkReadResult> => json(markReadResultSchema, `/digests/${id}/mark-read`, { method: "POST" }),
     /**
      * Asks for a digest now: of the period that ends now, or of the list given. Answers at once: a digest that was
      * started shows in the list when it is made.

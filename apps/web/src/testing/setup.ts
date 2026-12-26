@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
 import { resetCollapsedState } from "../lib/collapsed.ts";
+import { resetDigestFoldState } from "../lib/digest-fold.ts";
 import { resetHideReadState } from "../lib/hide-read.ts";
 import { resetHotkeys } from "../lib/keys.ts";
 import { resetPaneState } from "../lib/panes.ts";
@@ -18,6 +19,7 @@ afterEach(() => {
   window.sessionStorage.clear();
   resetPaneState();
   resetCollapsedState();
+  resetDigestFoldState();
   resetThemeState();
   resetScrollReadState();
   resetScrollMemory();

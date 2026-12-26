@@ -10,8 +10,10 @@ import { ReaderPage } from "./reader/ReaderPage.tsx";
 import { RunPage } from "./runs/RunPage.tsx";
 import { RunsPage } from "./runs/RunsPage.tsx";
 import { CategoryPage } from "./settings/CategoryPage.tsx";
+import { DevicePage } from "./settings/DevicePage.tsx";
 import { FeedsPage } from "./settings/FeedsPage.tsx";
 import { FiltersPage } from "./settings/FiltersPage.tsx";
+import { OperationsPage } from "./settings/OperationsPage.tsx";
 import { RulesPage } from "./settings/RulesPage.tsx";
 import { TermHighlightsPage } from "./settings/TermHighlightsPage.tsx";
 import { SettingsPage } from "./settings/SettingsPage.tsx";
@@ -52,6 +54,8 @@ const routes: RouteObject[] = [
       { path: "mentions/:articleId?", element: <ReaderPage view="mention" /> },
       { path: "digests/:digestId?", element: <DigestPage /> },
       { path: "settings", element: <SettingsPage /> },
+      { path: "settings/device", element: <DevicePage /> },
+      { path: "settings/operations", element: <OperationsPage /> },
       { path: "settings/categories/:categoryId", element: <CategoryPage /> },
       { path: "settings/feeds", element: <FeedsPage /> },
       { path: "settings/filters", element: <FiltersPage /> },

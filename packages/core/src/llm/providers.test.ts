@@ -105,8 +105,8 @@ describe("the description of the providers", () => {
       timeZone: () => "UTC",
     });
     expect(runner.describe().providers).toEqual([
-      { name: "fast", adapter: "anthropic", model: "claude-haiku-5-5", webSearch: true, billable: true },
-      { name: "cli", adapter: "claude-cli", model: "sonnet", webSearch: true, billable: false },
+      { name: "fast", adapter: "anthropic", model: "claude-haiku-5-5", webSearch: true, billable: true, failing: null },
+      { name: "cli", adapter: "claude-cli", model: "sonnet", webSearch: true, billable: false, failing: null },
     ]);
   });
 });
