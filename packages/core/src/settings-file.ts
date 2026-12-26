@@ -132,7 +132,7 @@ function toFileListViews(db: Database): SettingsFileListView[] {
           : target.list === "feed"
             ? { feed: findFeed(db, target.feedId)!.url }
             : target.list;
-    return { list, ...(sort === "newest" ? {} : { sort }), ...(format === "standard" ? {} : { format }) };
+    return { list, ...(sort === null ? {} : { sort }), ...(format === "standard" ? {} : { format }) };
   });
 }
 

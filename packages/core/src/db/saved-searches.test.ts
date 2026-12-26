@@ -1,9 +1,13 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { SavedSearch } from "../api.ts";
 import { createTestDb, fakeClock, seedFeed, seedFeedArticle } from "../testing/db.ts";
 import { getCounts, insertArticle, searchArticles, setArticleFlags, type ArticleContent } from "./articles.ts";
 import { createCategory, deleteCategory } from "./categories.ts";
-import type { Database } from "./database.ts";
+import { deleteArticleNote, saveArticleNote } from "./annotations.ts";
+import { migrate, openDatabase, type Database } from "./database.ts";
 import { deleteFeed } from "./feeds.ts";
 import { createFilter } from "./filters.ts";
 import { createSavedSearch, deleteSavedSearch, listSavedSearches, moveSavedSearch, updateSavedSearch } from "./saved-searches.ts";
@@ -179,3 +183,97 @@ describe("the unread count of a saved search", () => {
     expect(getCounts(db, NOW).savedSearches).toEqual([{ id: saved.id, unread: 0 }]);
   });
 });
+
+describe("the unread count of a saved search, counted again", () => {
+  function counted() {
+    const db = createTestDb();
+    const cat = category(db);
+    const first = generated(db, cat, { title: "量子の計算機" });
+    const saved = createSavedSearch(db, { name: "量子", query: "量子" }, clock);
+    // The first count reads the search index; the ones after it go by what that found.
+    expect(unreadOf(db, saved)).toBe(1);
+    return { db, cat, first, saved };
+  }
+
+  it("follows an article read and put back to unread", () => {
+    const { db, first, saved } = counted();
+    setArticleFlags(db, first, { isRead: true }, NOW);
+    expect(unreadOf(db, saved)).toBe(0);
+    setArticleFlags(db, first, { isRead: false }, NOW);
+    expect(unreadOf(db, saved)).toBe(1);
+  });
+
+  it("follows an article added, rewritten and deleted", () => {
+    const { db, cat, first, saved } = counted();
+    const second = generated(db, cat, { title: "量子の話" });
+    expect(unreadOf(db, saved)).toBe(2);
+    db.prepare("UPDATE articles SET title = '電池の話' WHERE id = ?").run(second);
+    expect(unreadOf(db, saved)).toBe(1);
+    db.prepare("UPDATE articles SET summary = '量子' WHERE id = ?").run(second);
+    expect(unreadOf(db, saved)).toBe(2);
+    db.prepare("DELETE FROM articles WHERE id = ?").run(first);
+    expect(unreadOf(db, saved)).toBe(1);
+    expect(unreadOf(db, saved)).toBe(openedCount(db, saved));
+  });
+
+  it("follows a note written on an article and taken away", () => {
+    const { db, cat, saved } = counted();
+    const other = generated(db, cat, { title: "電池の話" });
+    expect(unreadOf(db, saved)).toBe(1);
+    saveArticleNote(db, other, "量子の話でもある", NOW);
+    expect(unreadOf(db, saved)).toBe(2);
+    deleteArticleNote(db, other);
+    expect(unreadOf(db, saved)).toBe(1);
+  });
+
+  it("follows a filter that hides a result", () => {
+    const { db, saved } = counted();
+    const feed = seedFeed(db);
+    seedFeedArticle(db, feed, { title: "特売の量子" });
+    expect(unreadOf(db, saved)).toBe(2);
+    createFilter(db, { action: "hide", scope: { type: "all" }, conditions: [{ fields: ["title"], match: "contains", value: "特売" }] }, clock);
+    expect(unreadOf(db, saved)).toBe(openedCount(db, saved));
+  });
+
+  it("is counted apart for a search saved in the place of a deleted one", () => {
+    const { db, cat, saved } = counted();
+    generated(db, cat, { title: "電池の話" });
+    deleteSavedSearch(db, saved.id);
+    const next = createSavedSearch(db, { name: "電池", query: "電池" }, clock);
+    expect(unreadOf(db, next)).toBe(1);
+  });
+
+  it("follows what another connection wrote", () => {
+    const dir = mkdtempSync(join(tmpdir(), "smarternews-saved-"));
+    try {
+      const file = join(dir, "db.sqlite");
+      const db = openDatabase(file);
+      migrate(db);
+      const cat = category(db);
+      generated(db, cat, { title: "量子の計算機" });
+      const saved = createSavedSearch(db, { name: "量子", query: "量子" }, clock);
+      expect(unreadOf(db, saved)).toBe(1);
+      const other = openDatabase(file);
+      generated(other, cat, { title: "量子の話" });
+      other.close();
+      expect(unreadOf(db, saved)).toBe(2);
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads the search index once while it stays as it is", () => {
+    const { db, first, saved } = counted();
+    const statements: string[] = [];
+    const prepare = db.prepare.bind(db);
+    db.prepare = (sql: string) => {
+      statements.push(sql);
+      return prepare(sql);
+    };
+    setArticleFlags(db, first, { isRead: true }, NOW);
+    expect(unreadOf(db, saved)).toBe(0);
+    expect(statements.filter((sql) => sql.includes("MATCH"))).toEqual([]);
+  });
+});
+

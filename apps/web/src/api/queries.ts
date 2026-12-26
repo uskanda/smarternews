@@ -7,6 +7,10 @@ import type {
   ArticleSearchQuery,
   ArticleSummary,
   AttentionList,
+  Counts,
+  Digest,
+  DigestList,
+  DigestSummary,
   Feed,
   Highlight,
   HighlightCreate,
@@ -144,11 +148,12 @@ export function useListViewChange(onFailed: () => void) {
     mutationFn: ({ key, patch }: { key: string; patch: ListViewUpdate }) => api.updateListView(key, patch),
     onMutate: ({ key, patch }) => {
       const before = client.getQueryData<ListViews>(["list-views"]);
-      client.setQueryData<ListViews>(["list-views"], { items: withViewChange(before?.items ?? [], key, patch) });
+      const defaultSort = before?.defaultSort ?? "newest";
+      client.setQueryData<ListViews>(["list-views"], { items: withViewChange(before?.items ?? [], key, patch, defaultSort), defaultSort });
       return { before };
     },
     onError: (_error, _variables, context) => {
-      client.setQueryData<ListViews>(["list-views"], context?.before ?? { items: [] });
+      client.setQueryData<ListViews>(["list-views"], context?.before ?? { items: [], defaultSort: "newest" });
       onFailed();
     },
   });
@@ -420,6 +425,72 @@ export function useRecordOpened() {
   );
 }
 
+/**
+ * How long after the last change of flags the counts are fetched again. Until then the screen shows the counts
+ * it worked out itself, so that reading one article after another asks the server for them once.
+ */
+export const COUNTS_SETTLE_MS = 3000;
+
+/** What the counts go by, of an article as the cache has it. */
+type CountedArticle = Pick<ArticleSummary, "categoryId" | "feedId" | "origin" | "kind" | "event" | "isRead" | "starred">;
+
+/** An article as some cached list or its own entry has it, or undefined when none holds it. */
+function cachedArticle(client: QueryClient, id: number): CountedArticle | undefined {
+  const own = client.getQueryData<Article>(["article", id]);
+  if (own) return own;
+  for (const [, data] of client.getQueriesData<InfiniteData<ArticleList>>({ queryKey: ["articles"] })) {
+    for (const page of data?.pages ?? []) {
+      const found = page.items.find((item) => item.id === id);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
+/** By how much a change of flags moves the unread and the starred counts of the article. */
+interface CountsDelta {
+  article: CountedArticle;
+  unread: number;
+  starred: number;
+}
+
+/**
+ * What a change does to the counts, going by the article before it: nothing for a flag it already has, and no
+ * unread for an event that has ended, which the server leaves out too. A saved search is not worked out here:
+ * only the server knows what it finds. Neither is a duplicate another feed delivered first. The fetch that
+ * follows puts both right.
+ */
+function countsDelta(article: CountedArticle, change: ArticleFlagChange, now: number): CountsDelta {
+  const ended = article.kind === "event" && article.event !== null && Date.parse(article.event.endsAt) < now;
+  const unread = change.isRead === undefined || change.isRead === article.isRead || ended ? 0 : change.isRead ? -1 : 1;
+  const starred = change.starred === undefined || change.starred === article.starred ? 0 : change.starred ? 1 : -1;
+  return { article, unread, starred };
+}
+
+/** Moves the cached counts by a delta, or back by it with `sign` -1. No count goes below zero. */
+function moveCounts(client: QueryClient, { article, unread, starred }: CountsDelta, sign: 1 | -1 = 1): void {
+  if (unread === 0 && starred === 0) return;
+  const by = (count: number, delta: number) => Math.max(0, count + sign * delta);
+  const generated = article.origin === "generated";
+  client.setQueryData<Counts>(["counts"], (counts) =>
+    counts
+      ? {
+          ...counts,
+          unread: by(counts.unread, unread),
+          starred: by(counts.starred, starred),
+          generatedUnread: generated ? by(counts.generatedUnread, unread) : counts.generatedUnread,
+          uncategorizedUnread: !generated && article.categoryId === null ? by(counts.uncategorizedUnread, unread) : counts.uncategorizedUnread,
+          categories: counts.categories.map((entry) =>
+            entry.categoryId === article.categoryId
+              ? { ...entry, unread: by(entry.unread, unread), generatedUnread: generated ? by(entry.generatedUnread, unread) : entry.generatedUnread }
+              : entry,
+          ),
+          feeds: counts.feeds.map((entry) => (entry.feedId === article.feedId ? { ...entry, unread: by(entry.unread, unread) } : entry)),
+        }
+      : counts,
+  );
+}
+
 /** A change of an article's read state, star, miss or stopped follow-ups, as sent to the server. */
 export interface ArticleFlagChange {
   id: number;
@@ -445,6 +516,8 @@ interface FlagSending {
   turns: Map<ArticleFlagChange, Promise<void>>;
   /** What to fetch again once every change is answered, by the hash of its key. */
   stale: Map<string, StaleQuery>;
+  /** Runs out `COUNTS_SETTLE_MS` after the last change was answered; then the counts are fetched again. */
+  countsTimer?: ReturnType<typeof setTimeout>;
 }
 
 /**
@@ -457,6 +530,9 @@ interface FlagSending {
  * answered, together with those the changes made stale. Changes of one article are sent one after another, each
  * once the one before is answered, so that the server stores the last one made. Changes of other articles do not
  * wait for them.
+ *
+ * The counts change at once too, worked out from the article, and are fetched again only once no change has
+ * been made for `COUNTS_SETTLE_MS`: a fetch per change would hold up the next article on a server with many.
  */
 export function useArticleFlags(onFailed: (change: ArticleFlagChange) => void) {
   const { api } = useApp();
@@ -504,12 +580,22 @@ export function useArticleFlags(onFailed: (change: ArticleFlagChange) => void) {
       }
       const stopped = fetching.filter((query) => !loading(query));
       for (const query of stopped) markStale(query.queryKey, true);
-      await Promise.all(stopped.map((query) => client.cancelQueries({ queryKey: query.queryKey, exact: true })));
+      clearTimeout(state.countsTimer);
+      // Counts on their way were read before the change: they would put the old numbers back.
+      await Promise.all([
+        ...stopped.map((query) => client.cancelQueries({ queryKey: query.queryKey, exact: true })),
+        // First counts are let through, as a first list is: the fetch that follows the changes puts them right.
+        ...(client.getQueryData(["counts"]) === undefined ? [] : [client.cancelQueries({ queryKey: ["counts"], exact: true })]),
+      ]);
+      const article = cachedArticle(client, id);
+      const counted = article ? countsDelta(article, change, Date.now()) : null;
       patchArticle(client, id, patch);
-      return { answered, line, outcome };
+      if (counted) moveCounts(client, counted);
+      return { answered, line, outcome, counted };
     },
     onError: (_error, change, context) => {
       if (context) context.outcome.failed = true;
+      if (context?.counted) moveCounts(client, context.counted, -1);
       patchArticle(client, change.id, {
         ...(change.isRead !== undefined ? { isRead: !change.isRead } : {}),
         ...(change.starred !== undefined ? { starred: !change.starred } : {}),
@@ -525,9 +611,12 @@ export function useArticleFlags(onFailed: (change: ArticleFlagChange) => void) {
         context.answered();
         if (state.lines.get(variables.id) === context.line) state.lines.delete(variables.id);
       }
-      markStale(["counts"]);
-      // A miss changes how many misses a topic has had since its interpretation.
-      if (variables.missed !== undefined) markStale(["topics"]);
+      // A miss changes how many misses a topic has had since its interpretation; three make an attention item.
+      if (variables.missed !== undefined) {
+        markStale(["topics"]);
+        markStale(["topic-misses"]);
+        markStale(["attention"]);
+      }
       // Misses and stars are counted in the stats of the topics and of the sites.
       if (variables.missed !== undefined || variables.starred !== undefined) {
         markStale(["topic-stats"]);
@@ -541,6 +630,11 @@ export function useArticleFlags(onFailed: (change: ArticleFlagChange) => void) {
       state.pending -= 1;
       // A fetch for one change could read the server before a later change is stored, and show the old flags again.
       if (state.pending > 0) return;
+      clearTimeout(state.countsTimer);
+      state.countsTimer = setTimeout(() => {
+        // A change made since then starts the wait again once it is answered.
+        if (state.pending === 0) void client.invalidateQueries({ queryKey: ["counts"] });
+      }, COUNTS_SETTLE_MS);
       const stale = [...state.stale.values()];
       state.stale.clear();
       const whole = stale.filter((query) => !query.exact);
@@ -571,6 +665,12 @@ export function useSiteStats(categoryId: number) {
 }
 
 /** The versions of a topic, newest first. Stale once the topic is saved or goes back to a version. */
+/** The misses of a topic that its next interpretation reads. Asked for only while they are shown. */
+export function useTopicMisses(topicId: number, enabled: boolean) {
+  const { api } = useApp();
+  return useQuery({ queryKey: ["topic-misses", topicId], queryFn: () => api.topicMisses(topicId), enabled });
+}
+
 export function useTopicVersions(topicId: number) {
   const { api } = useApp();
   return useQuery({ queryKey: ["topic-versions", topicId], queryFn: () => api.topicVersions(topicId) });
@@ -679,6 +779,47 @@ export function useDigests() {
     queryFn: () => api.digests({ limit: 200 }),
     refetchInterval: (query) => (query.state.data?.building ? DIGEST_BUILDING_MS : REFRESH_MS),
   });
+}
+
+/**
+ * The latest digest of a period, or null when there is none yet: what the list of unread articles shows above
+ * its rows, and what the mark beside the entry of digests is about. A digest made of a list is never it.
+ */
+export function useLatestDigest() {
+  const { api } = useApp();
+  return useQuery({
+    queryKey: ["digests", "latest"],
+    queryFn: async () => (await api.digests({ limit: 1, kind: "period" })).items[0] ?? null,
+    refetchInterval: REFRESH_MS,
+  });
+}
+
+/**
+ * Records that a digest is shown in full, for a digest without an open time. The time that comes back goes
+ * into the cached copies, so the same digest is not sent again. A failure is not shown: the next showing sends
+ * it again.
+ */
+export function useRecordDigestOpened() {
+  const { api } = useApp();
+  const client = useQueryClient();
+  const sending = useRef(new Set<number>());
+  return useCallback(
+    (digest: Pick<Digest, "id" | "openedAt">) => {
+      if (digest.openedAt !== null || sending.current.has(digest.id)) return;
+      sending.current.add(digest.id);
+      api.openDigest(digest.id).then(
+        ({ openedAt }) => {
+          client.setQueryData<Digest>(["digest", digest.id], (cached) => (cached ? { ...cached, openedAt } : cached));
+          client.setQueryData<DigestSummary | null>(["digests", "latest"], (cached) => (cached?.id === digest.id ? { ...cached, openedAt } : cached));
+          client.setQueryData<DigestList>(["digests"], (cached) =>
+            cached ? { ...cached, items: cached.items.map((item) => (item.id === digest.id ? { ...item, openedAt } : item)) } : cached,
+          );
+        },
+        () => sending.current.delete(digest.id),
+      );
+    },
+    [api, client],
+  );
 }
 
 /** One digest with its sections and the source articles that are still stored. */

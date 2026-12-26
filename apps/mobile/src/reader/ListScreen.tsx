@@ -19,6 +19,7 @@ import { useToast } from "../ui/toast";
 import { Txt } from "../ui/Txt";
 import { ArticleRow } from "./ArticleRow";
 import { EventRow } from "./EventRow";
+import { ProviderFailureNotice } from "./ProviderFailure";
 import { SCROLL_READ_VIEWABILITY, useScrollToRead } from "./scroll-read";
 import { useBack } from "../lib/back";
 import { listParams, listRefOf, MENTION_KEY, SEARCH_KEY, useReaderList, type View as ListView } from "./useReaderList";
@@ -273,6 +274,7 @@ export function ListScreen({ search = false, mention = false }: { search?: boole
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.surface }}>
       {header}
+      <ProviderFailureNotice />
       {isEvents ? (
         <SectionList
           accessibilityLabel="イベントの一覧"

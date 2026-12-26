@@ -1,4 +1,4 @@
-import { dayKey, formatClock, formatFull } from "@smarternews/client";
+import { dayKey, digestFailureLabel, formatClock, formatFull } from "@smarternews/client";
 import type { Digest, DigestSummary, DigestTarget } from "@smarternews/core/api";
 import { DrawerActions } from "@react-navigation/native";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -7,9 +7,10 @@ import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useDigest, useDigests, useTimeZone } from "../api/queries";
 import { useTheme } from "../theme/theme";
-import { ErrorNotice, IconButton, Loading } from "../ui/controls";
+import { ErrorNotice, IconButton, Loading, Notice } from "../ui/controls";
 import { ScreenHeader } from "../ui/ScreenHeader";
 import { Txt } from "../ui/Txt";
+import { ProviderFailureNotice } from "./ProviderFailure";
 
 /** The hours a digest covers: the end as a time only when it falls on the day the period starts. */
 function periodLabel(digest: Pick<DigestSummary, "periodStart" | "periodEnd">, timeZone: string): string {
@@ -100,6 +101,8 @@ export function DigestsScreen() {
   const params = useLocalSearchParams<{ digestId?: string }>();
   const list = useDigests();
   const items = list.data?.items ?? [];
+  // While one is being made, the failure before it is about to be put right or said again.
+  const failure = list.data?.building ? null : (list.data?.lastFailure ?? null);
   const asked = params.digestId !== undefined && /^\d+$/.test(params.digestId) ? Number(params.digestId) : null;
   const shownId = asked ?? items[0]?.id ?? null;
   const digest = useDigest(shownId);
@@ -154,7 +157,15 @@ export function DigestsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.surface }}>
       {header}
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + theme.spacing.lg }}>{content}</ScrollView>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + theme.spacing.lg }}>
+        <ProviderFailureNotice />
+        {failure ? (
+          <View testID="digest-failure" style={{ paddingHorizontal: theme.spacing.lg, paddingTop: theme.spacing.sm }}>
+            <Notice tone="error">{digestFailureLabel(formatFull(failure.at, timeZone), failure)}Webの画面の「いま作る」でやり直せます。</Notice>
+          </View>
+        ) : null}
+        {content}
+      </ScrollView>
     </View>
   );
 }

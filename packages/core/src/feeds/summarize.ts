@@ -10,7 +10,7 @@ import type { Fetcher } from "../fetch/http.ts";
 import { PageFetcher } from "../fetch/pages.ts";
 import { LlmLimitError, type TaskRunner } from "../llm/runner.ts";
 import { SUMMARIZE_INPUT_CHARS } from "../llm/tasks.ts";
-import { extractArticle } from "../sources/extract.ts";
+import { extractArticleOffThread } from "../sources/extract-thread.ts";
 import type { FullContentWorker } from "./full-content.ts";
 
 /** Less text than this is not worth a summary: the reader has read it by then. */
@@ -59,7 +59,7 @@ async function textOf(deps: SummaryDeps, pages: PageFetcher, article: { id: numb
     const page = await pages.fetchPage(article.url);
     // The page text is used for this one call and kept nowhere.
     // Taken out the way full content would be: by the feed's content selector, if it has one.
-    const text = page.ok ? extractArticle(page.html, page.url, SUMMARIZE_INPUT_CHARS, full.contentSelector).text : "";
+    const text = page.ok ? (await extractArticleOffThread(page.html, page.url, SUMMARIZE_INPUT_CHARS, full.contentSelector)).text : "";
     if (text.length >= SUMMARY_MIN_CHARS) return { text, source: "page" };
   }
   return deliveredText(article);

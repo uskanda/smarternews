@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useLocation } from "react-router";
 
 /**
- * Scrolls to the element the address names after the `#`, such as /settings#providers from the warning at the top
+ * Scrolls to the element the address names after the `#`, such as /settings/operations#providers from the warning at the top
  * of the screen. It waits until `ready`, for an element that only appears once what the page loads is in.
  *
  * The focus then goes to the first heading of that element, so that the next Tab goes on from there rather than

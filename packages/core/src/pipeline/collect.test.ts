@@ -457,7 +457,7 @@ describe("judging", () => {
       throw new Error("model unavailable");
     };
     const first = await h.run();
-    expect(first.status).toBe("partial");
+    expect(first.status).toBe("failed");
     expect(h.articles()).toEqual([]);
 
     h.handlers.judge = judge;
@@ -700,5 +700,123 @@ describe("news search with several engines", () => {
 
     expect(run.failures).toEqual([{ stage: "news-search", target: "bing-news: rust", message: expect.stringContaining("500") }]);
     expect(run.status).not.toBe("failed");
+  });
+});
+
+describe("a run whose model calls all fail", () => {
+  const down = () => {
+    throw new Error("the provider answered with HTTP status 401");
+  };
+
+  it("ends as failed when the sources answered and no task did", async () => {
+    const h = pipelineHarness();
+    h.addTopic("Topic", { feeds: [FEED] });
+    h.feed(FEED, [{ title: "Story", link: "https://example.org/a" }]);
+    h.handlers.judge = down;
+
+    const run = await h.run();
+
+    expect(run).toMatchObject({ status: "failed", collected: 1, articlesCreated: 0 });
+    expect(run.failures).toEqual([expect.objectContaining({ stage: "judge", message: expect.stringContaining("401") })]);
+  });
+
+  it("ends as failed when the pages were judged in an earlier run and none can be written", async () => {
+    const h = pipelineHarness();
+    h.addTopic("Topic", { feeds: [FEED] });
+    h.feed(FEED, [{ title: "Story", link: "https://example.org/a" }]);
+    h.handlers.write = down;
+
+    const run = await h.run();
+
+    expect(run.status).toBe("failed");
+  });
+
+  it("stays partial when one task answered", async () => {
+    const h = pipelineHarness({ config: { judgeBatchSize: 1 } });
+    h.addTopic("Topic", { feeds: [FEED] });
+    h.feed(FEED, [
+      { title: "One [skip]", link: "https://example.org/1" },
+      { title: "Two [skip]", link: "https://example.org/2" },
+    ]);
+    const judge = h.handlers.judge!;
+    let calls = 0;
+    h.handlers.judge = (request) => {
+      calls += 1;
+      if (calls === 1) return down();
+      return judge(request);
+    };
+
+    const run = await h.run();
+
+    expect(run.status).toBe("partial");
+  });
+
+  it("stays succeeded when no task was needed", async () => {
+    const h = pipelineHarness();
+    h.addTopic("Topic", { feeds: [FEED] });
+    h.feed(FEED, []);
+    h.handlers.judge = down;
+
+    expect((await h.run()).status).toBe("succeeded");
+  });
+});
+
+describe("making up for runs that failed", () => {
+  const HOUR = 3_600_000;
+  const down = () => {
+    throw new Error("the provider answered with HTTP status 401");
+  };
+
+  /** A run that got through, then the provider down while a story is published, then `hours` pass. */
+  async function outage(hours: number) {
+    const h = pipelineHarness();
+    h.addTopic("Topic", { feeds: [FEED] });
+    h.feed(FEED, []);
+    await h.run();
+    h.clock.advance(2 * HOUR);
+    const published = new Date(h.clock().getTime() - HOUR).toISOString();
+    h.feed(FEED, [{ title: "Published during the outage", link: "https://example.org/a", published }]);
+    const judge = h.handlers.judge!;
+    h.handlers.judge = down;
+    expect((await h.run()).status).toBe("failed");
+    h.clock.advance(hours * HOUR);
+    h.feed(FEED, [{ title: "Published during the outage", link: "https://example.org/a", published }]);
+    h.handlers.judge = judge;
+    return h;
+  }
+
+  it("collects what was published since the last run that got through, beyond the category's window", async () => {
+    const h = await outage(30);
+
+    const run = await h.run();
+
+    expect(run).toMatchObject({ status: "succeeded", collected: 1, articlesCreated: 1 });
+    expect(h.articles().map((article) => article.title)).toEqual(["Published during the outage"]);
+  });
+
+  it("goes back to the category's window once a run got through", async () => {
+    const h = await outage(30);
+    await h.run();
+    h.clock.advance(HOUR);
+    h.feed(FEED, [{ title: "Old", link: "https://example.org/old", published: new Date(h.clock().getTime() - 26 * HOUR).toISOString() }]);
+
+    expect((await h.run()).collected).toBe(0);
+  });
+
+  it("reaches back seven days at most", async () => {
+    const h = await outage(8 * 24);
+
+    expect((await h.run()).collected).toBe(0);
+  });
+
+  it("does not reach beyond the window when no run failed in between", async () => {
+    const h = pipelineHarness();
+    h.addTopic("Topic", { feeds: [FEED] });
+    h.feed(FEED, []);
+    await h.run();
+    h.clock.advance(30 * HOUR);
+    h.feed(FEED, [{ title: "Old", link: "https://example.org/old", published: new Date(h.clock().getTime() - 26 * HOUR).toISOString() }]);
+
+    expect((await h.run()).collected).toBe(0);
   });
 });

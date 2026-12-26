@@ -188,6 +188,27 @@ export function hasLaterScheduledRun(db: Database, categoryId: number, afterId: 
   return db.prepare("SELECT 1 FROM runs WHERE category_id = ? AND slot IS NOT NULL AND id > ?").get(categoryId, afterId) !== undefined;
 }
 
+/**
+ * When the category's last run that got through started, if a run that failed or stopped at a limit ended after it
+ * and before the run `beforeId`. Null when no run failed since, or none ever got through: then nothing is known
+ * to have been missed.
+ */
+export function lastGoodRunBeforeFailure(db: Database, categoryId: number, beforeId: number): string | null {
+  const good = db
+    .prepare("SELECT id, started_at FROM runs WHERE category_id = ? AND id < ? AND status IN ('succeeded', 'partial') ORDER BY id DESC LIMIT 1")
+    .get(categoryId, beforeId);
+  if (!good) return null;
+  const failed = db
+    .prepare("SELECT 1 FROM runs WHERE category_id = ? AND id > ? AND id < ? AND status IN ('failed', 'stopped_by_limit') LIMIT 1")
+    .get(categoryId, num(good.id), beforeId);
+  return failed ? strOrNull(good.started_at) : null;
+}
+
+/** When the last run that got through ended, over every category; null when none did. */
+export function lastSuccessfulRunAt(db: Database): string | null {
+  return strOrNull(db.prepare("SELECT max(finished_at) AS at FROM runs WHERE status IN ('succeeded', 'partial')").get()?.at);
+}
+
 function closeInterrupted(db: Database, row: Row, finishedAt: string, message: string): void {
   const failures = [...json<RunFailure[]>(row.failures), { stage: "run", target: null, message }];
   db.prepare("UPDATE runs SET status = 'failed', finished_at = ?, failures = ? WHERE id = ?").run(finishedAt, JSON.stringify(failures), num(row.id));

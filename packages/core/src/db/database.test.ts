@@ -1693,3 +1693,42 @@ describe("the migration to list formats", () => {
     expect(() => insert.run("generated", "starred")).toThrow();
   });
 });
+
+describe("the migration to the entry of digests", () => {
+  const SHIPPED = join(import.meta.dirname, "migrations");
+  const MIGRATION = "048_digest_entry.sql";
+
+  it("counts the digests already there as opened, starts with newest first, and lets a list view keep a format without an order", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sn-mig-"));
+    for (const name of readdirSync(SHIPPED).filter((file) => file < MIGRATION)) copyFileSync(join(SHIPPED, name), join(dir, name));
+    const db = openDatabase(":memory:");
+    migrate(db, dir);
+    db.prepare(
+      `INSERT INTO digests (period_start, period_end, created_at, trigger, executive_summary, article_count)
+       VALUES ('2026-02-28T19:00:00.000Z', '2026-03-01T07:00:00.000Z', '2026-03-01T07:00:00.000Z', 'manual', 'Summary.', 1)`,
+    ).run();
+    db.prepare("INSERT INTO settings (id, reader_info, output_language, time_zone, search_language, search_region) VALUES (1, '', 'ja', 'UTC', 'ja', 'JP')").run();
+    const insert = db.prepare("INSERT INTO list_views (list, sort, format) VALUES (?, ?, ?)");
+    insert.run("unread", "newest", "compact");
+    insert.run("all", "oldest", "standard");
+    insert.run("starred", "starred", "expanded");
+
+    copyFileSync(join(SHIPPED, MIGRATION), join(dir, MIGRATION));
+    migrate(db, dir);
+
+    expect(db.prepare("SELECT opened_at FROM digests").get()).toEqual({ opened_at: "2026-03-01T07:00:00.000Z" });
+    expect(db.prepare("SELECT default_sort FROM settings").get()).toEqual({ default_sort: "newest" });
+    expect(() => db.prepare("UPDATE settings SET default_sort = 'starred'").run()).toThrow();
+    // Newest first was the default order: the entry follows the default from now on, and keeps its format.
+    expect(db.prepare("SELECT id, list, sort, format FROM list_views ORDER BY id").all()).toEqual([
+      { id: 1, list: "unread", sort: null, format: "compact" },
+      { id: 2, list: "all", sort: "oldest", format: "standard" },
+      { id: 3, list: "starred", sort: "starred", format: "expanded" },
+    ]);
+    // What the table held to before, it still holds to.
+    expect(() => insert.run("unread", "oldest", "standard")).toThrow();
+    expect(() => insert.run("generated", "starred", "standard")).toThrow();
+    expect(() => insert.run("generated", "newest", "cards")).toThrow();
+    expect(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('list_views', 'list_views_target', 'list_views_new')").get()).toEqual({ n: 2 });
+  });
+});

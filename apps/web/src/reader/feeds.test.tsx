@@ -9,12 +9,13 @@ import {
   saveTranslatedTitle,
   setArticleFlags,
   updateFeed,
+  updateListView,
 } from "@smarternews/core";
 import { seedFeedArticle } from "@smarternews/core/testing";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { relayPath } from "@smarternews/server/testing";
-import { gate, makeServer, renderApp, type TestServer } from "../testing/harness.tsx";
+import { chooseView, gate, makeServer, renderApp, switchView, viewItems, type TestServer } from "../testing/harness.tsx";
 import { Markdown } from "./Markdown.tsx";
 
 const nav = () => screen.getByRole("navigation", { name: "項目" });
@@ -87,6 +88,18 @@ describe("the icons of feeds in the navigation", () => {
     expect(frameOf(/Releases/)).toBeEmptyDOMElement();
     // Read out as before: the name and the count, nothing of the picture.
     expect(navLines()).toContain("Blog2");
+  });
+
+  it("leave an empty frame before AI生成 below a category too, so that every name below it starts at one place", async () => {
+    const { server } = seeded();
+    renderApp({ server });
+    await within(nav()).findByRole("link", { name: /Blog/ });
+
+    const generated = within(nav()).getAllByRole("link", { name: /^AI生成/ });
+    // The view at the top has no frame; the entry below Tools, which has feeds beside it, has one, and nothing in it.
+    expect(generated.map((link) => link.querySelector("[data-feed-icon]") !== null)).toEqual([false, true]);
+    expect(generated[1]!.querySelector("[data-feed-icon]")).toBeEmptyDOMElement();
+    expect(generated[1]!.closest("li")).toHaveClass("nav-child");
   });
 
   it("are left out of the categories and the views, and out of the rows of the list", async () => {
@@ -214,7 +227,7 @@ describe("the list an entry opens", () => {
     await waitFor(() => expect(rowTitles()).toEqual(["New post"]));
     expect(path()).toMatch(/^\/f\/\d+$/);
 
-    await user.click(screen.getByRole("checkbox", { name: "既読も表示" }));
+    await switchView(user, "既読も表示");
     await waitFor(() => expect(rowTitles()).toEqual(["New post", "Old post"]));
   });
 
@@ -236,7 +249,7 @@ describe("the list an entry opens", () => {
     await waitFor(() => expect(rowTitles()).toEqual(["New post", "Release 2", "Stray"]));
     expect(within(nav()).getByRole("link", { name: /^購読フィード/ })).toHaveAttribute("aria-current", "page");
 
-    await user.click(screen.getByRole("checkbox", { name: "既読も表示" }));
+    await switchView(user, "既読も表示");
     await waitFor(() => expect(rowTitles()).toEqual(["New post", "Release 2", "Stray", "Old post"]));
   });
 
@@ -244,10 +257,9 @@ describe("the list an entry opens", () => {
     const { server } = seeded();
     const { user } = renderApp({ server, route: "/feeds" });
     await waitFor(() => expect(rowTitles()).toEqual(["New post", "Release 2", "Stray", "Old post"]));
-    expect(screen.queryByRole("checkbox", { name: "重要度4以上だけ" })).not.toBeInTheDocument();
+    expect(viewItems()).not.toContain("重要度4以上だけ");
 
-    await user.click(within(list()).getByRole("button", { name: /^並び順/ }));
-    await user.click(within(screen.getByRole("menu", { name: "並び順" })).getByRole("menuitemradio", { name: "古い順" }));
+    await chooseView(user, "並び順", "古い順");
 
     await waitFor(() => expect(rowTitles()).toEqual(["Old post", "Stray", "Release 2", "New post"]));
     await waitFor(() => expect(listListViews(server.db).items).toEqual([{ key: "feeds", sort: "oldest", format: "standard" }]));
@@ -335,14 +347,14 @@ describe("the list an entry opens", () => {
     const { server, blog } = seeded();
     renderApp({ server, route: `/f/${blog.id}` });
     await screen.findByRole("heading", { level: 1, name: "Blog" });
-    expect(screen.queryByRole("checkbox", { name: "重要度4以上だけ" })).not.toBeInTheDocument();
+    expect(viewItems()).not.toContain("重要度4以上だけ");
   });
 
   it("leaves feed articles out when only importance four and up is asked for", async () => {
     const { server } = seeded();
     const { user } = renderApp({ server, route: "/c/tools" });
     await screen.findByRole("link", { name: /New post/ });
-    await user.click(screen.getByRole("checkbox", { name: "重要度4以上だけ" }));
+    await switchView(user, "重要度4以上だけ");
     await waitFor(() => expect(rowTitles()).toEqual(["Generated"]));
   });
 });
@@ -361,6 +373,41 @@ describe("a feed article in the list", () => {
     // The generated article beside it keeps both.
     expect(row(/Generated/)).toHaveTextContent("出典1件");
     expect(row(/Generated/)).toHaveAttribute("data-importance", "5");
+  });
+});
+
+describe("the name of the source in a row", () => {
+  it("is left out of the list of one feed, where every row would say the name the list has", async () => {
+    const { server, blog } = seeded();
+    renderApp({ server, route: `/f/${blog.id}` });
+    await screen.findByRole("link", { name: /New post/ });
+    expect(screen.getByRole("heading", { level: 1, name: "Blog" })).toBeInTheDocument();
+    expect(row(/New post/)).not.toHaveTextContent("Blog");
+    expect(row(/New post/)).toHaveTextContent("11:00");
+  });
+
+  it("is left out of the generated articles of one category, and kept where the list has several sources", async () => {
+    const { server, tools } = seeded();
+    const { user } = renderApp({ server, route: `/c/tools/generated` });
+    await screen.findByRole("link", { name: /Generated/ });
+    expect(row(/Generated/)).not.toHaveTextContent("Tools");
+    expect(row(/Generated/)).toHaveTextContent("出典1件");
+
+    await user.click(within(nav()).getByRole("link", { name: /^Tools/ }));
+    await screen.findByRole("link", { name: /New post/ });
+    expect(row(/Generated/)).toHaveTextContent("Tools");
+    expect(row(/New post/)).toHaveTextContent("Blog");
+    void tools;
+  });
+
+  it("is left out of a row of titles only in the list of one feed, which leaves the title the width", async () => {
+    const { server, blog } = seeded();
+    updateListView(server.db, `feed-${blog.id}`, { format: "compact" });
+    renderApp({ server, route: `/f/${blog.id}` });
+    await screen.findByRole("link", { name: /New post/ });
+    expect(row(/New post/)).toHaveAttribute("data-compact");
+    expect(row(/New post/)).not.toHaveTextContent("Blog");
+    expect(row(/New post/)).toHaveTextContent("11:00");
   });
 });
 

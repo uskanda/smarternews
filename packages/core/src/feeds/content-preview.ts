@@ -39,7 +39,7 @@ export async function previewContent(deps: ContentPreviewDeps, feedId: number, c
   const article = { id: found.id, title: found.title, url: found.url };
   const page = await deps.pages.fetchPage(found.url);
   if (!page.ok) return { status: "failed", article, error: pageFailure(page) };
-  const content = takeContent(deps.db, page, contentSelector);
+  const content = await takeContent(deps.db, page, contentSelector);
   if ("reason" in content) return { status: "failed", article, error: content };
   const taken = chars(content.text);
   return {

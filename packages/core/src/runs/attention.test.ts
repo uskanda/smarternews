@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { RunFailure, RunStatus, Topic } from "../api.ts";
+import { insertArticle, setArticleFlags } from "../db/articles.ts";
 import { updateCategory } from "../db/categories.ts";
 import { createRun, finishRun, setRetry } from "../db/runs.ts";
 import { recordSearchAttempt } from "../db/search-attempts.ts";
-import { updateTopic } from "../db/topics.ts";
+import { applyInterpretation, requestInterpretation, updateTopic } from "../db/topics.ts";
 import { pipelineHarness, type Harness } from "../testing/pipeline.ts";
 import { dismissAttention, listAttention } from "./attention.ts";
 import { restoreLlmSearch } from "./llm-search-reduction.ts";
@@ -358,6 +359,103 @@ describe("redirect links of Google News that cannot be resolved", () => {
     searched(h, topic, 1, google(1, 1));
 
     expect(items(h, "google-unresolved")).toEqual([]);
+  });
+});
+
+describe("a topic with misses its criteria have not taken in", () => {
+  /** Marks a new article of the topic as a miss, a minute after the last one. */
+  function missed(h: Harness, topic: Topic, title: string): number {
+    h.clock.advance(60_000);
+    const now = h.clock().toISOString();
+    const id = insertArticle(h.db, {
+      categoryId: h.category.id,
+      kind: "news",
+      title,
+      summary: "s",
+      body: "b",
+      impact: null,
+      importance: 3,
+      unconfirmed: false,
+      snippetOnly: false,
+      event: null,
+      now,
+      previousArticleId: null,
+      refs: [],
+      topicIds: [topic.id],
+    });
+    setArticleFlags(h.db, id, { missed: true }, now);
+    return id;
+  }
+  const interpret = (h: Harness, topic: Topic) => {
+    h.clock.advance(60_000);
+    applyInterpretation(h.db, topic.id, { queries: ["q"], criteria: "c", suggestedSources: { newsSearch: true, llmSearch: false } }, h.clock().toISOString());
+  };
+
+  it("is pointed out once three misses were marked after its last interpretation", () => {
+    const h = pipelineHarness();
+    const topic = h.addTopic("Topic");
+    missed(h, topic, "One");
+    missed(h, topic, "Two");
+    expect(items(h, "misses")).toEqual([]);
+
+    missed(h, topic, "Three");
+    const third = h.clock().toISOString();
+
+    expect(items(h, "misses")).toEqual([
+      expect.objectContaining({ kind: "misses", categoryId: h.category.id, categoryName: "Test", topicId: topic.id, topicText: "Topic", misses: 3, since: third }),
+    ]);
+  });
+
+  it("does not count the misses marked before the last interpretation", () => {
+    const h = pipelineHarness();
+    const topic = h.addTopic("Topic");
+    for (const title of ["One", "Two", "Three"]) missed(h, topic, title);
+    interpret(h, topic);
+    missed(h, topic, "Four");
+
+    expect(items(h, "misses")).toEqual([]);
+  });
+
+  it("stays dismissed while more misses are marked, and comes back when three gather after the next interpretation", () => {
+    const h = pipelineHarness();
+    const topic = h.addTopic("Topic");
+    for (const title of ["One", "Two", "Three"]) missed(h, topic, title);
+    const [item] = items(h, "misses");
+    dismissAttention(h.db, item!.key, h.clock);
+    missed(h, topic, "Four");
+    expect(items(h, "misses")).toEqual([]);
+
+    interpret(h, topic);
+    for (const title of ["Five", "Six", "Seven"]) missed(h, topic, title);
+
+    const again = items(h, "misses");
+    expect(again).toEqual([expect.objectContaining({ topicId: topic.id, misses: 3 })]);
+    expect(again[0]!.key).not.toBe(item!.key);
+  });
+
+  it("goes away when a mark is taken back below three", () => {
+    const h = pipelineHarness();
+    const topic = h.addTopic("Topic");
+    const ids = ["One", "Two", "Three"].map((title) => missed(h, topic, title));
+
+    setArticleFlags(h.db, ids[0]!, { missed: false }, h.clock().toISOString());
+
+    expect(items(h, "misses")).toEqual([]);
+  });
+
+  it("is not pointed out for a topic waiting to be interpreted, a disabled topic, or a topic of a disabled category", () => {
+    const h = pipelineHarness();
+    const waiting = h.addTopic("Waiting");
+    const disabled = h.addTopic("Disabled");
+    const kept = h.addTopic("Kept");
+    for (const topic of [waiting, disabled, kept]) for (const title of ["One", "Two", "Three"]) missed(h, topic, title);
+    requestInterpretation(h.db, waiting.id);
+    updateTopic(h.db, disabled.id, { enabled: false });
+
+    expect(items(h, "misses").map((item) => item.topicId)).toEqual([kept.id]);
+
+    updateCategory(h.db, h.category.id, { enabled: false });
+    expect(items(h, "misses")).toEqual([]);
   });
 });
 

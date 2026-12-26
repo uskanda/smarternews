@@ -1,10 +1,11 @@
 import { z } from "zod";
-import type { BudgetStatus, TaskName, Usage } from "../api.ts";
+import type { BudgetStatus, ProviderFailing, TaskName, Usage } from "../api.ts";
 import type { Clock } from "../clock.ts";
 import type { Database } from "../db/database.ts";
 import { num } from "../db/rows.ts";
 import { usageReport } from "../db/usage.ts";
 import { budgetPeriod, startOfLocalDay } from "../time.ts";
+import { anyProviderFailing, providerFailing } from "./health.ts";
 import { LlmCallError, type LlmAdapter, type LlmCompletion, type LlmUsage } from "./adapter.ts";
 import { costOf, type ModelPricing } from "./pricing.ts";
 import { TASK_NAMES, tasks, type TaskDefinition, type TaskIo } from "./tasks.ts";
@@ -140,7 +141,7 @@ export class TaskRunner {
 
   /** Providers and assignments for display. Holds no credentials. */
   describe(): {
-    providers: Array<{ name: string; adapter: string; model: string; webSearch: boolean; billable: boolean }>;
+    providers: Array<{ name: string; adapter: string; model: string; webSearch: boolean; billable: boolean; failing: ProviderFailing | null }>;
     tasks: Record<TaskName, string>;
   } {
     return {
@@ -150,9 +151,15 @@ export class TaskRunner {
         model: provider.model,
         webSearch: provider.adapter.capabilities.webSearch,
         billable: provider.pricing !== null,
+        failing: providerFailing(this.#options.db, provider.name),
       })),
       tasks: { ...this.#options.assignment },
     };
+  }
+
+  /** True while the latest calls of any provider all ended without an answer. */
+  anyProviderFailing(): boolean {
+    return anyProviderFailing(this.#options.db, this.#options.providers.keys());
   }
 
   get budget(): BudgetLimits {

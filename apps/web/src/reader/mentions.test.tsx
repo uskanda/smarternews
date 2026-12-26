@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../App.tsx";
-import { makeServer, renderApp, type TestServer } from "../testing/harness.tsx";
+import { makeServer, renderApp, viewButton, type TestServer } from "../testing/harness.tsx";
 import { intersect } from "../testing/setup.ts";
 
 const MINUTE = 60_000;
@@ -153,9 +153,8 @@ describe("the list of a name", () => {
     await waitFor(() => expect(rowTitles()).toHaveLength(3));
 
     expect(within(list()).queryByRole("button", { name: "すべて既読にする" })).toBeNull();
-    expect(within(list()).queryByRole("checkbox", { name: "既読も表示" })).toBeNull();
-    expect(within(list()).queryByRole("checkbox", { name: "重要度4以上だけ" })).toBeNull();
-    expect(within(list()).queryByRole("button", { name: /^並び順/ })).toBeNull();
+    // Neither the read ones, nor importance 4 and above, nor the order: the menu that holds them is not there.
+    expect(viewButton()).toBeNull();
 
     await user.keyboard("{Shift>}A{/Shift}");
     await new Promise((resolve) => setTimeout(resolve, 200));

@@ -5,6 +5,7 @@ import {
   insertCandidate,
   recordSearchAttempt,
   resolvePricing,
+  setArticleFlags,
   setRetry,
   startRun,
   type RetrySkipped,
@@ -284,6 +285,26 @@ describe("attention", () => {
 
     expect(path()).toBe(`/settings/categories/${category.id}`);
     expect(await screen.findByLabelText("トピックの文章")).toHaveValue("Exploited bugs");
+  });
+
+  it("leads from a topic with three misses to its editor, and counts it in the left pane", async () => {
+    const server = makeServer();
+    const category = server.category("Security");
+    const topic = createTopic(server.db, category.id, { text: "Exploited bugs", interpretation: { queries: ["q"], criteria: "c" } }, server.clock);
+    for (const title of ["One", "Two", "Three"]) {
+      setArticleFlags(server.db, server.article(category.id, { title, topicIds: [topic.id] }), { missed: true }, server.clock().toISOString());
+    }
+    const { user, path } = renderApp({ server, route: "/runs" });
+
+    expect(await screen.findByRole("region", { name: "注意" })).toHaveTextContent(
+      "Securityのトピック「Exploited bugs」で、前の解釈のあとに外れの印を付けた記事が3件あります。解釈し直すと、判定基準に反映されます。",
+    );
+    expect(screen.getByRole("link", { name: "実行履歴、注意1件" })).toBeInTheDocument();
+    await user.click(within(section()).getByRole("link", { name: "トピックを見直す" }));
+
+    expect(path()).toBe(`/settings/categories/${category.id}`);
+    expect(await screen.findByLabelText("トピックの文章")).toHaveValue("Exploited bugs");
+    expect(await screen.findByRole("button", { name: "解釈し直す" })).toBeInTheDocument();
   });
 
   it("is not shown when there is nothing to look at", async () => {
@@ -676,7 +697,7 @@ describe("retries", () => {
 
 describe("providers", () => {
   it("shows which provider runs each task and says where to change it", async () => {
-    renderApp({ route: "/settings" });
+    renderApp({ route: "/settings/operations" });
 
     const providers = await screen.findByRole("region", { name: "プロバイダー" });
     await within(providers).findByText("本文の生成");
@@ -690,7 +711,7 @@ describe("providers", () => {
       "INSERT INTO llm_calls (task, provider, duration_ms, ok, created_at) VALUES ('judge', 'judge', 10, 1, ?)",
     );
     for (let index = 0; index < 280; index += 1) insert.run(server.clock().toISOString());
-    renderApp({ server, route: "/settings" });
+    renderApp({ server, route: "/settings/operations" });
 
     const providers = await screen.findByRole("region", { name: "プロバイダー" });
     await waitFor(() => expect(providers).toHaveTextContent("280 / 300"));
@@ -717,7 +738,7 @@ describe("the monthly budget", () => {
       ["write", "write", 3.4],
       ["interpret", "interpret", 7.74],
     ]);
-    renderApp({ server, route: "/settings" });
+    renderApp({ server, route: "/settings/operations" });
 
     const providers = await screen.findByRole("region", { name: "プロバイダー" });
     const budget = await within(providers).findByRole("group", { name: "月の予算" });
@@ -735,7 +756,7 @@ describe("the monthly budget", () => {
   });
 
   it("warns in words and numbers once the period spent the warning share of the budget", async () => {
-    renderApp({ server: billed([["write", "write", 85]]), route: "/settings" });
+    renderApp({ server: billed([["write", "write", 85]]), route: "/settings/operations" });
 
     const providers = await screen.findByRole("region", { name: "プロバイダー" });
     const warning = await within(providers).findByRole("status", { name: "予算の警告" });
@@ -743,7 +764,7 @@ describe("the monthly budget", () => {
   });
 
   it("says that the providers that cost money are not called until the next period once the budget is reached", async () => {
-    renderApp({ server: billed([["write", "write", 100.04]]), route: "/settings" });
+    renderApp({ server: billed([["write", "write", 100.04]]), route: "/settings/operations" });
 
     const providers = await screen.findByRole("region", { name: "プロバイダー" });
     const warning = await within(providers).findByRole("status", { name: "予算の警告" });
@@ -752,7 +773,7 @@ describe("the monthly budget", () => {
   });
 
   it("says how many calls have an unknown cost, and that the total may be short by them", async () => {
-    renderApp({ server: billed([["judge", "judge", null], ["judge", "judge", null]]), route: "/settings" });
+    renderApp({ server: billed([["judge", "judge", null], ["judge", "judge", null]]), route: "/settings/operations" });
 
     const providers = await screen.findByRole("region", { name: "プロバイダー" });
     expect(await within(providers).findByText(/金額のわからない呼び出しが2件/)).toHaveTextContent("合計は実際より少ない");
@@ -849,12 +870,12 @@ describe("the usage section of the settings", () => {
   }
 
   it("comes right after the providers, and the links at the top lead to it", async () => {
-    renderApp({ server: usageServer(), route: "/settings" });
+    renderApp({ server: usageServer(), route: "/settings/operations" });
 
     const usage = await screen.findByRole("region", { name: "利用量" });
     const regions = screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"));
     expect(regions[regions.indexOf("プロバイダー") + 1]).toBe("利用量");
-    expect(within(screen.getByRole("navigation", { name: "設定の区画" })).getByRole("link", { name: "利用量" })).toHaveAttribute("href", "/settings#usage");
+    expect(within(screen.getByRole("navigation", { name: "設定の区画" })).getByRole("link", { name: "利用量" })).toHaveAttribute("href", "/settings/operations#usage");
     expect(usage).toHaveAttribute("id", "usage");
     expect(await within(usage).findByText(/10月10日から今日まで（UTC）/)).toBeInTheDocument();
   });
@@ -873,7 +894,7 @@ describe("the usage section of the settings", () => {
     for (const opened of [true, true, false, false]) article(server, category.id, opened);
     const other = server.category("Tools");
     article(server, other.id, false);
-    renderApp({ server, route: "/settings" });
+    renderApp({ server, route: "/settings/operations" });
 
     const usage = await screen.findByRole("region", { name: "利用量" });
     const table = await within(usage).findByRole("table", { name: "カテゴリごとの利用量" });
@@ -893,7 +914,7 @@ describe("the usage section of the settings", () => {
       ["summarize", 0.25, null, "2026-10-12T23:59:00.000Z"],
       ["summarize", 0.5, null, "2026-10-13T00:01:00.000Z"],
     ]);
-    renderApp({ server, route: "/settings" });
+    renderApp({ server, route: "/settings/operations" });
 
     const usage = await screen.findByRole("region", { name: "利用量" });
     const table = await within(usage).findByRole("table", { name: "日ごとの利用量" });
@@ -914,7 +935,7 @@ describe("the usage section of the settings", () => {
     const server = usageServer({ budget: 10 });
     // 4.5 days of the 31 have passed.
     seedCalls(server, [["summarize", 4.5, null, "2026-10-12T00:00:00.000Z"]]);
-    renderApp({ server, route: "/settings" });
+    renderApp({ server, route: "/settings/operations" });
 
     const usage = await screen.findByRole("region", { name: "利用量" });
     expect(await within(usage).findByText(/期末の11月9日までに\$31\.00になる見込みで、月の予算の\$10\.00を超えます/)).toBeInTheDocument();
@@ -923,7 +944,7 @@ describe("the usage section of the settings", () => {
   it("does not say that a projection within the budget passes it", async () => {
     const server = usageServer();
     seedCalls(server, [["summarize", 4.5, null, "2026-10-12T00:00:00.000Z"]]);
-    renderApp({ server, route: "/settings" });
+    renderApp({ server, route: "/settings/operations" });
 
     const usage = await screen.findByRole("region", { name: "利用量" });
     expect(await within(usage).findByText(/\$31\.00になる見込みです/)).toBeInTheDocument();
@@ -933,7 +954,7 @@ describe("the usage section of the settings", () => {
   it("says that the calls cost nothing, counts them, and projects nothing when no provider costs money", async () => {
     const server = usageServer({ billable: false });
     seedCalls(server, [["summarize", undefined, null, "2026-10-12T00:00:00.000Z"]]);
-    renderApp({ server, route: "/settings" });
+    renderApp({ server, route: "/settings/operations" });
 
     const usage = await screen.findByRole("region", { name: "利用量" });
     const table = await within(usage).findByRole("table", { name: "カテゴリごとの利用量" });

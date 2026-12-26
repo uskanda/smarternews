@@ -225,12 +225,32 @@ describe("panes by width", () => {
     expect(await within(nav()).findByRole("link", { name: /^未読/ })).toBeInTheDocument();
   });
 
-  it("widens the drawer of views with the font size, up to 80% of the screen", async () => {
+  it("keeps the management pages below the part that scrolls, in the pane and in the drawer", async () => {
+    const server = makeServer();
+    server.category("Alpha");
+    const { user } = renderApp({ server, width: 1280 });
+    const alpha = await within(nav()).findByRole("link", { name: "Alpha" });
+
+    const scrolls = alpha.closest(".overflow-y-auto");
+    expect(nav()).toContainElement(scrolls as HTMLElement);
+    expect(nav()).not.toHaveClass("overflow-y-auto");
+    for (const name of ["設定", "実行履歴"]) {
+      const link = within(nav()).getByRole("link", { name });
+      expect(scrolls).not.toContainElement(link);
+      expect(link.closest(".overflow-y-auto")).toBeNull();
+    }
+    // Still reached with Tab after the lists.
+    expect(alpha.compareDocumentPosition(within(nav()).getByRole("link", { name: "設定" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(within(nav()).getByRole("link", { name: "設定" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "設定" })).toBeInTheDocument();
+  });
+
+  it("opens the drawer of views at 80% of the screen, up to the largest width of the pane", async () => {
     const { server } = seeded();
     const { user } = renderApp({ server, route: "/all", width: 390 });
 
     await user.click(await screen.findByRole("button", { name: "項目を開く" }));
-    // jsdom lays nothing out: 12.5rem is 200px at the default font size and 400px at 200%.
+    // jsdom lays nothing out: 25rem is 400px at the default font size, so a screen 390px wide gives it 312px.
     expect(await screen.findByRole("dialog", { name: "項目" })).toHaveClass("w-[min(80vw,var(--spacing-drawer))]");
   });
 
@@ -855,7 +875,7 @@ describe("the warning of the monthly budget", () => {
     const { user, path } = renderApp({ server: spent(85), width: 1280 });
 
     await waitFor(() => expect(warning()).toHaveTextContent("月の予算の85%を使いました"));
-    await user.click(within(warning()!).getByRole("link", { name: "プロバイダーの設定" }));
+    await user.click(within(warning()!).getByRole("link", { name: "プロバイダーの状態" }));
 
     expect(path()).toMatch(/^\/settings/);
     expect(await screen.findByRole("region", { name: "プロバイダー" })).toBeInTheDocument();
@@ -877,6 +897,47 @@ describe("the warning of the monthly budget", () => {
     await waitFor(() => expect(warning()).toBeInTheDocument());
 
     server.clock.set("2026-11-10T00:00:00.000Z");
+    await vi.advanceTimersByTimeAsync(61_000);
+
+    await waitFor(() => expect(warning()).not.toBeInTheDocument());
+  });
+});
+
+describe("the warning of a failing provider", () => {
+  function failing(calls: number) {
+    const server = makeServer("2026-03-01T12:00:00.000Z");
+    const insert = server.db.prepare("INSERT INTO llm_calls (task, provider, duration_ms, ok, error, created_at) VALUES ('judge', 'judge', 1, 0, ?, ?)");
+    for (let minute = 1; minute <= calls; minute += 1) insert.run("the provider answered with HTTP status 401", `2026-03-01T11:0${minute}:00.000Z`);
+    return server;
+  }
+  const warning = () => screen.queryByRole("status", { name: "プロバイダーの失敗の警告" });
+
+  it("shows on any screen once three calls in a row failed, with the reason, and leads to the run history", async () => {
+    const { user, path } = renderApp({ server: failing(3), width: 1280 });
+
+    await waitFor(() => expect(warning()).toHaveTextContent("LLMのプロバイダー「judge」の呼び出しが3回続けて失敗しています（the provider answered with HTTP status 401）"));
+    expect(within(warning()!).getByRole("link", { name: "プロバイダーの状態" })).toBeInTheDocument();
+    await user.click(within(warning()!).getByRole("link", { name: "実行履歴" }));
+
+    expect(path()).toBe("/runs");
+  });
+
+  it("does not show while fewer calls failed", async () => {
+    renderApp({ server: failing(2), width: 1280 });
+
+    expect(await screen.findByRole("region", { name: "記事の一覧" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("navigation", { name: "項目" })).toBeInTheDocument());
+    expect(warning()).not.toBeInTheDocument();
+  });
+
+  it("goes away once the provider answers a call and the screen reads the providers again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const server = failing(3);
+    renderApp({ server, width: 1280 });
+    await waitFor(() => expect(warning()).toBeInTheDocument());
+
+    server.db.prepare("INSERT INTO llm_calls (task, provider, duration_ms, ok, created_at) VALUES ('judge', 'judge', 1, 1, '2026-03-01T11:30:00.000Z')").run();
     await vi.advanceTimersByTimeAsync(61_000);
 
     await waitFor(() => expect(warning()).not.toBeInTheDocument());
