@@ -329,8 +329,11 @@ export function ArticleView({
   fullContent,
   terms,
   focusAnnotation = null,
+  focusMode = null,
   onHeadline,
 }: {
+  /** Showing the article alone, where that is offered: beside the list, on a screen wide enough for both. */
+  focusMode?: { on: boolean; onToggle: () => void } | null;
   id: number;
   categoryName: (categoryId: number | null) => string;
   feedName: (feedId: number | null) => string;
@@ -656,6 +659,11 @@ export function ArticleView({
           {articleLink(article) !== null ? (
             <Button aria-keyshortcuts="c" onClick={() => onCopyLink(article)}>
               リンクをコピー
+            </Button>
+          ) : null}
+          {focusMode ? (
+            <Button aria-pressed={focusMode.on} aria-keyshortcuts="f" onClick={focusMode.onToggle}>
+              集中モード
             </Button>
           ) : null}
         </div>

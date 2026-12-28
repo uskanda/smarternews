@@ -17,6 +17,7 @@ import {
   type NavModel,
 } from "@smarternews/client";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { flushSync } from "react-dom";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useArticle, useAttention, useCategories, useCounts, useFeeds, useLatestDigest, useProviders, useSavedSearches } from "../api/queries.ts";
 import { useApp } from "../app/context.ts";
@@ -24,6 +25,7 @@ import { unfold, useCollapsed } from "../lib/collapsed.ts";
 import { useFetchAllCompletion, useFetchAllFeedsNow } from "../lib/fetch-now.ts";
 import { useHideRead } from "../lib/hide-read.ts";
 import { useHotkeys } from "../lib/keys.ts";
+import { setFocusMode, useFocusMode } from "../lib/focus-mode.ts";
 import { useLayout } from "../lib/layout.ts";
 import { PANES, usePanes } from "../lib/panes.ts";
 import { usePageTitle } from "../lib/title.ts";
@@ -45,6 +47,7 @@ const KEYS: Array<[string, string]> = [
   ["c", "記事のタイトルとURLをMarkdownのリンクとしてコピーする"],
   ["w", "全文の取得と、配信された内容との切り替え"],
   ["h", "選んだ文字列をハイライトする"],
+  ["f", "集中モードの切り替え。左のペインと一覧を隠して、開いた記事だけを表示する"],
   ["Space", "本文を1画面分送る。本文の末尾なら次の記事"],
   ["Shift+Space", "本文を1画面分戻す。本文の先頭なら前の記事"],
   ["Shift+A", "表示中の一覧をすべて既読にする"],
@@ -642,6 +645,7 @@ function ProviderFailureWarning() {
 export function Shell() {
   const layout = useLayout();
   const panes = usePanes(layout);
+  const focusMode = useFocusMode();
   const [navOpen, setNavOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [jumpOpen, setJumpOpen] = useState(false);
@@ -675,6 +679,8 @@ export function Shell() {
       // screen the box is in the pane behind the button: opening it focuses the box, its first field, and selects
       // its words. A pane open already has the box at hand.
       "/": () => {
+        // The box is in the pane focus mode hides: the pane comes back first.
+        if (focusMode) flushSync(() => setFocusMode(false));
         if (layout === "wide" || navOpen) {
           const box = document.getElementById(SEARCH_BOX);
           if (box instanceof HTMLInputElement) {
@@ -714,7 +720,8 @@ export function Shell() {
       >
         内容へ移動
       </a>
-      {layout === "wide" ? (
+      {/* In focus mode the article is alone: the pane comes back with the `f` key or the button under the body. */}
+      {layout === "wide" && !focusMode ? (
         <aside className="relative shrink-0 border-r border-outline" style={{ width: panes.shown.nav }}>
           <Nav />
           <PaneResizer

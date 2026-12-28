@@ -60,6 +60,7 @@ import {
   UNCATEGORIZED_LABEL,
   type ListTarget,
 } from "@smarternews/client";
+import { setFocusMode, useFocusMode } from "../lib/focus-mode.ts";
 import { PANES, usePanes } from "../lib/panes.ts";
 import { categorySettingsPath, listPathOf, topicEditPath } from "../lib/paths.ts";
 import { lineHeights } from "../styles/sizes.ts";
@@ -506,7 +507,15 @@ export function ReaderPage({ view }: { view: View }) {
   const current = articleId ?? (lastOpened?.key === listKey ? lastOpened.id : null);
   // The expanded list has no article pane: an article opened by its path, from a link, takes the screen alone, as
   // on a narrow screen, with the way back to the list.
-  const alone = layout === "narrow" || expanded;
+  // Focus mode is offered where the list and the article are side by side, while an article is open: it shows the
+  // article alone, as a narrow screen does. It ends when the article is closed, and with this screen.
+  const focusOffered = layout !== "narrow" && !expanded && articleId !== null;
+  const focusMode = useFocusMode() && focusOffered;
+  useEffect(() => {
+    if (!focusOffered) setFocusMode(false);
+  }, [focusOffered]);
+  useEffect(() => () => setFocusMode(false), []);
+  const alone = layout === "narrow" || expanded || focusMode;
   const listShown = !alone || articleId === null;
   const listWasShown = useRef(listShown);
   // Back in the list: where it was left, with the article last read in view and the focus on it. This comes
@@ -1177,6 +1186,8 @@ export function ReaderPage({ view }: { view: View }) {
       Space: () => page(1),
       "Shift+Space": () => page(-1),
       // The same as the buttons and the toggle beside the list, and only while they are offered.
+      // The same as the button under the body, and only while it is shown.
+      f: focusOffered ? () => setFocusMode(!focusMode) : undefined,
       "Shift+A": canMarkAll ? () => void runMarkAll(markAllRead) : undefined,
       // The same as the entry of the menu beside that button, and only while it is offered.
       "Shift+M": aboveChosen !== null ? () => void runMarkAll(() => markAboveRead(aboveChosen)) : undefined,
@@ -1216,7 +1227,7 @@ export function ReaderPage({ view }: { view: View }) {
   const previousItem = items[index - 1];
   const nextItem = items[index + 1];
   const neighbors: ArticleNeighbors | null =
-    layout === "narrow" && articleId !== null && index !== -1
+    (layout === "narrow" || focusMode) && articleId !== null && index !== -1
       ? {
           previous: previousItem ? { title: headline(previousItem), to: articlePath(previousItem.id) } : null,
           next: nextItem ? { title: headline(nextItem), to: articlePath(nextItem.id) } : null,
@@ -1524,6 +1535,7 @@ export function ReaderPage({ view }: { view: View }) {
               {...articleViewProps(articleId)}
               backTo={alone ? listPath : null}
               neighbors={neighbors}
+              focusMode={focusOffered ? { on: focusMode, onToggle: () => setFocusMode(!focusMode) } : null}
               focusAnnotation={focusAnnotation}
             />
           )}
