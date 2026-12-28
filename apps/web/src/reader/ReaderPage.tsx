@@ -1,3 +1,4 @@
+import { MAX_MARK_SEEN } from "@smarternews/core/api";
 import type { Article, ArticleListQuery, ArticleSummary, Category, DigestTargetRequest, Feed, ListFormat, ListSort } from "@smarternews/core/api";
 import { useQueryClient, type InfiniteData, type Query } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -538,6 +539,22 @@ export function ReaderPage({ view }: { view: View }) {
   const scrollReadChosen = useScrollRead();
   // The annotations are no list of articles: nothing there is marked read by scrolling.
   const scrollReadOn = scrollReadChosen && target !== null && !searching && !recentlyRead && !isEvents && !isAnnotations && listShown;
+  /** Shows rows of the list read or unread without a request of its own: an unread list keeps the rows. */
+  const showManyRead = (ids: readonly number[], isRead: boolean) => {
+    const changed = new Set(ids);
+    setKept((current) => {
+      if (current.key !== listKey) return current;
+      // Copied from the rows shown now, for a row kept already too: the copy kept before may have an old title.
+      const shown = new Map(items.filter((item) => changed.has(item.id)).map((item) => [item.id, item]));
+      const known = new Set(current.items.map((item) => item.id));
+      const added = unreadOnly ? [...shown.values()].filter((item) => !known.has(item.id)) : [];
+      return {
+        key: listKey,
+        items: [...current.items, ...added].map((item) => (changed.has(item.id) ? { ...(shown.get(item.id) ?? item), isRead } : item)),
+      };
+    });
+    readPatch(ids, isRead);
+  };
   const scrollRead = useScrollToRead({
     enabled: scrollReadOn,
     scrollRef: listScroll,
@@ -545,21 +562,7 @@ export function ReaderPage({ view }: { view: View }) {
     rowsRef: listRows,
     items,
     resetKey: `${listKey}#${refreshes}`,
-    show: (ids, isRead) => {
-      const changed = new Set(ids);
-      setKept((current) => {
-        if (current.key !== listKey) return current;
-        // Copied from the rows shown now, for a row kept already too: the copy kept before may have an old title.
-        const shown = new Map(items.filter((item) => changed.has(item.id)).map((item) => [item.id, item]));
-        const known = new Set(current.items.map((item) => item.id));
-        const added = unreadOnly ? [...shown.values()].filter((item) => !known.has(item.id)) : [];
-        return {
-          key: listKey,
-          items: [...current.items, ...added].map((item) => (changed.has(item.id) ? { ...(shown.get(item.id) ?? item), isRead } : item)),
-        };
-      });
-      readPatch(ids, isRead);
-    },
+    show: showManyRead,
     onFailed: (retry) =>
       toast({ message: "スクロールした記事を既読にできませんでした", durationMs: 10_000, action: { label: "もう一度試す", run: retry } }),
   });
@@ -885,6 +888,53 @@ export function ReaderPage({ view }: { view: View }) {
     }
   }
 
+  /**
+   * Marks read the unread rows shown above the article chosen, in whatever order the list is in, and offers to undo
+   * it. The article chosen and the rows below it stay as they are, and so do rows held back or not loaded: only what
+   * the reader has passed is marked. Each row is sent with the version shown, so a follow-up since stays unread.
+   */
+  async function markAboveRead(chosenId: number) {
+    const at = items.findIndex((item) => item.id === chosenId);
+    if (at < 0) return;
+    const above = items.slice(0, at).filter((item) => !item.isRead);
+    if (above.length === 0) return void toast({ message: "選んだ記事より上に未読はありません" });
+    const shownIds = above.map((item) => item.id);
+    showManyRead(shownIds, true);
+    const marked: number[] = [];
+    try {
+      for (let start = 0; start < above.length; start += MAX_MARK_SEEN) {
+        const part = above.slice(start, start + MAX_MARK_SEEN).map(({ id, updatedAt }) => ({ id, updatedAt }));
+        marked.push(...(await api.markSeenRead(part)).ids);
+      }
+    } catch {
+      // What an earlier request marked is put back with the rest, so that the list says what the server holds.
+      if (marked.length > 0) await api.markUnread(marked).catch(() => undefined);
+      showManyRead(shownIds, false);
+      void client.invalidateQueries({ queryKey: ["counts"] });
+      return void toast({ message: "既読にできませんでした。もう一度試してください。" });
+    }
+    void client.invalidateQueries({ queryKey: ["counts"] });
+    void client.invalidateQueries({ queryKey: ["articles", { recentlyRead: "true" }] });
+    toast({
+      message: `${marked.length}件を既読にしました`,
+      durationMs: 10_000,
+      action: { label: "取り消す", run: () => void undoMarkAbove(marked, shownIds) },
+    });
+  }
+  /** Puts back to unread what marking the rows above marked, and shows those rows unread again where they are. */
+  async function undoMarkAbove(ids: number[], shownIds: number[]) {
+    try {
+      if (ids.length > 0) await api.markUnread(ids);
+    } catch {
+      toast({ message: "既読を取り消せませんでした", durationMs: 10_000, action: { label: "もう一度試す", run: () => void undoMarkAbove(ids, shownIds) } });
+      return;
+    }
+    showManyRead(shownIds, false);
+    for (const id of shownIds) scrollRead.exclude(id);
+    void client.invalidateQueries({ queryKey: ["counts"] });
+    void client.invalidateQueries({ queryKey: ["articles", { recentlyRead: "true" }] });
+  }
+
   function toggleParam(name: "read" | "min" | "unread" | "starred", value: string, on: boolean) {
     const next = new URLSearchParams(search);
     if (on) next.set(name, value);
@@ -1117,6 +1167,8 @@ export function ReaderPage({ view }: { view: View }) {
   // switch for the read events, but its unread ones are still a list to finish.
   const canMarkAll =
     listControls && (view === "unread" || readToggle || isEvents) && (visible.some((item) => !item.isRead) || Boolean(active.hasNextPage));
+  // The rows above the article chosen can be marked read where marking all as read is offered, once a row is chosen.
+  const aboveChosen = canMarkAll && !isEvents && selected && items.some((item) => item.id === selected.id) ? selected.id : null;
   useHotkeys(
     {
       // The list of annotations moves through its own rows.
@@ -1126,6 +1178,8 @@ export function ReaderPage({ view }: { view: View }) {
       "Shift+Space": () => page(-1),
       // The same as the buttons and the toggle beside the list, and only while they are offered.
       "Shift+A": canMarkAll ? () => void runMarkAll(markAllRead) : undefined,
+      // The same as the entry of the menu beside that button, and only while it is offered.
+      "Shift+M": aboveChosen !== null ? () => void runMarkAll(() => markAboveRead(aboveChosen)) : undefined,
       // The list of annotations is read again without a word: it has a button of its own for that.
       r: isAnnotations ? () => void refresh() : () => void refreshByUser(),
       u: readToggle ? () => toggleParam("read", "1", !includeRead) : undefined,
@@ -1215,7 +1269,11 @@ export function ReaderPage({ view }: { view: View }) {
           <Button className="rounded-r-none!" aria-label="すべて既読にする" title="すべて既読にする" disabled={markingAll} onClick={() => void runMarkAll(markAllRead)}>
             すべて既読
           </Button>
-          <MarkOlderMenu disabled={markingAll} onChoose={(period) => void runMarkAll(() => markOlderRead(period))} />
+          <MarkOlderMenu
+            disabled={markingAll}
+            onChoose={(period) => void runMarkAll(() => markOlderRead(period))}
+            onChooseAbove={aboveChosen !== null ? () => void runMarkAll(() => markAboveRead(aboveChosen)) : undefined}
+          />
         </span>
       ) : null}
       {/* While rows are held, the button that reads the list again says how many: it takes their place, as a
