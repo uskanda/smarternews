@@ -1,7 +1,7 @@
 import type { Article, ArticleRef, ArticleTranslation } from "@smarternews/core/api";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link } from "react-router";
-import { ApiError, type TermMatcher, eventTime, formatDate, formatDay, formatFull, fullContentErrorLabel, registrationLabel } from "@smarternews/client";
+import { ApiError, type TermMatcher, eventTime, formatDate, formatDay, formatFull, fullContentErrorLabel, readingTimeLabel, registrationLabel } from "@smarternews/client";
 import { useArticle, useArticleTranslation, useSummaryRequest, useTermMatcher } from "../api/queries.ts";
 import { Badge, Button, ErrorNotice, Loading, StarMark } from "../ui/controls.tsx";
 import { articleLink } from "../lib/article-link.ts";
@@ -9,6 +9,7 @@ import { listPathOf, topicEditPath } from "../lib/paths.ts";
 import { AnnotatedBody, ArticleNoteSection, FILTER_SOURCE_ATTRIBUTE, SEGMENT_ATTRIBUTE } from "./Annotations.tsx";
 import { Highlighted, type AnnotationMarks } from "./highlight.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { ArticleQuestion } from "./ArticleQuestion.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { Mentions } from "./Mentions.tsx";
 
@@ -329,8 +330,11 @@ export function ArticleView({
   fullContent,
   terms,
   focusAnnotation = null,
+  focusMode = null,
   onHeadline,
 }: {
+  /** Showing the article alone, where that is offered: beside the list, on a screen wide enough for both. */
+  focusMode?: { on: boolean; onToggle: () => void } | null;
   id: number;
   categoryName: (categoryId: number | null) => string;
   feedName: (feedId: number | null) => string;
@@ -404,6 +408,8 @@ export function ArticleView({
   // The full content stands in the place of what the feed delivered, unless the reader switched back to that.
   const fullShown = article.fullContent !== null && !fullContent.showDelivered;
   const translated = article.translation !== null && (fullShown || article.fullContent === null);
+  // Guessed from the text shown: the full content once it is there, else what the feed delivered or the model wrote.
+  const readingTime = readingTimeLabel(fullShown ? article.fullContent!.body : article.body);
   // The title as the site wrote it, which a filter matches: the line under a translated title, or the headline.
   const originalTitleShown = article.translatedTitle !== null && article.translatedTitle !== article.title;
   const filterSource = (original: boolean) => (delivered && original ? { [FILTER_SOURCE_ATTRIBUTE]: "" } : {});
@@ -435,6 +441,7 @@ export function ArticleView({
             </>
           )}
           {article.revision > 0 ? <span>更新 {article.revision}回</span> : null}
+          {readingTime ? <span>{readingTime}</span> : null}
           {article.starred ? <StarMark /> : null}
           {/* The star and the read state, within reach without scrolling to the end; the same switches stay there. */}
           <span role="group" aria-label="スターと既読" className="flex flex-wrap items-center gap-xs">
@@ -639,6 +646,8 @@ export function ArticleView({
             </ul>
           </section>
         ) : null}
+        {/* Keyed by the article, so that a question and its answer do not stay for the next one. */}
+        <ArticleQuestion key={article.id} articleId={article.id} />
         <div role="group" aria-label="記事の操作" className="flex flex-wrap gap-sm">          <Button aria-pressed={article.starred} onClick={() => onToggleStar(article)}>
             {starLabel(article)}
           </Button>
@@ -656,6 +665,11 @@ export function ArticleView({
           {articleLink(article) !== null ? (
             <Button aria-keyshortcuts="c" onClick={() => onCopyLink(article)}>
               リンクをコピー
+            </Button>
+          ) : null}
+          {focusMode ? (
+            <Button aria-pressed={focusMode.on} aria-keyshortcuts="f" onClick={focusMode.onToggle}>
+              集中モード
             </Button>
           ) : null}
         </div>

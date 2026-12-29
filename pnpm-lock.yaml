@@ -474,6 +474,19 @@ importers:
         specifier: ^4.6.5
         version: 4.6.5
 
+  packages/mcp:
+    dependencies:
+      '@smarternews/client':
+        specifier: workspace:*
+        version: link:../client
+      '@smarternews/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@smarternews/server':
+        specifier: workspace:*
+        version: link:../../apps/server
+
 packages:
 
   '@adobe/css-tools@4.5.0':

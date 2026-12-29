@@ -113,6 +113,10 @@ import {
   deleteRule,
   listRuleNotifications,
   listRules,
+  answerArticleQuestion,
+  articleQuestionSchema,
+  webhookStatus,
+  type WebhookWorker,
   previewRule,
   ruleCreateSchema,
   ruleNotificationsQuerySchema,
@@ -190,6 +194,8 @@ export interface AppDeps {
   fullContent: FullContentWorker;
   /** Makes the digests; asked here to make one now. */
   digests: DigestWorker;
+  /** Sends what rules ask for to the webhook. Asked here how it stands. Without it, the server has no webhook. */
+  webhooks?: WebhookWorker;
   /** Tries the text of a topic before it is saved, one trial at a time, and keeps the results in memory. */
   trials: TopicTrials;
   /** The relay of images: the key that signs their URLs, and what fetches and keeps them. */
@@ -414,6 +420,13 @@ export function createApp(deps: AppDeps): Hono {
   api.get("/mentions/articles", (c) => c.json(listMentionArticles(db, parse(mentionArticlesQuerySchema, c.req.query()), clock().toISOString())));
   api.get("/counts", (c) => c.json(getCounts(db, clock().toISOString())));
   api.get("/articles/:id", (c) => c.json(answered(getArticle(db, idParam(c, "article")))));
+  // An answer from the article alone. One model call, so the answer waits for it, up to its time limit. Nothing
+  // is stored but the record of the call.
+  api.post("/articles/:id/questions", async (c) => {
+    const id = idParam(c, "article");
+    const { question } = parse(articleQuestionSchema, await jsonBody(c));
+    return c.json(await answerArticleQuestion({ db, clock, runner }, id, question));
+  });
   api.patch("/articles/:id", async (c) =>
     c.json(answered(setArticleFlags(db, idParam(c, "article"), parse(articleUpdateSchema, await jsonBody(c)), clock().toISOString()))),
   );
@@ -546,6 +559,9 @@ export function createApp(deps: AppDeps): Hono {
   });
   // The feed articles a rule made ones the app notifies, for the periodic check of the app.
   api.get("/rule-notifications", (c) => c.json(listRuleNotifications(db, parse(ruleNotificationsQuerySchema, c.req.query()))));
+
+  // How the webhook of the configuration file stands. Read-only: its address is set in that file alone.
+  api.get("/webhook", (c) => c.json(deps.webhooks?.status() ?? webhookStatus(db, null)));
 
   // list views: how each entry of the left pane and the drawer orders its articles, shared by both apps
   api.get("/list-views", (c) => c.json(listListViews(db)));

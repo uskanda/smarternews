@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Article, ArticleAttachment } from "../api.ts";
-import { relayArticleImages, relayMarkdownImages } from "./rewrite.ts";
+import { cleanMarkdownLinks, relayArticleImages, relayMarkdownImages } from "./rewrite.ts";
 import { imageProxyPath } from "./sign.ts";
 
 const key = new Uint8Array(32).fill(3);
@@ -64,5 +64,24 @@ describe("relayArticleImages", () => {
   it("loads nothing for an article that is not a feed article", () => {
     const generated = article("generated", [attachment("https://img.example.org/a.jpg", "image")]);
     expect(relayArticleImages(generated, key).attachments[0]!.imageUrl).toBeNull();
+  });
+});
+
+describe("cleanMarkdownLinks", () => {
+  it("takes the tracking parameters from the URL of a link and keeps the rest as written", () => {
+    expect(cleanMarkdownLinks("See [the post](https://example.org/a?utm_source=feed&id=7&utm_medium=rss#part) now.")).toBe(
+      "See [the post](https://example.org/a?id=7#part) now.",
+    );
+    expect(cleanMarkdownLinks("[a](https://example.org/a?fbclid=x)")).toBe("[a](https://example.org/a)");
+  });
+
+  it("leaves a link without such a parameter character for character", () => {
+    const markdown = "[a \\[1\\]](https://example.org/a?q=a%20b&x=%28y%29&empty) and [b](https://example.org/)";
+    expect(cleanMarkdownLinks(markdown)).toBe(markdown);
+  });
+
+  it("leaves images and what is no link over HTTP alone", () => {
+    const markdown = "![chart](https://img.example.org/a.png?utm_source=x) [mail](mailto:a@example.org?utm_source=x) utm_source=x";
+    expect(cleanMarkdownLinks(markdown)).toBe(markdown);
   });
 });

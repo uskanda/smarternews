@@ -17,6 +17,7 @@ import type {
   ListViews,
   ListViewUpdate,
 } from "@smarternews/core/api";
+import { isInfrequentFeed } from "@smarternews/core/api";
 import {
   hashKey,
   partialMatchKey,
@@ -346,6 +347,12 @@ export function useTranslationStatus() {
   return useQuery({ queryKey: ["translation-status"], queryFn: () => api.translation() });
 }
 
+/** How the webhook of the server stands: whether it has one, and what became of what rules sent. */
+export function useWebhookStatus() {
+  const { api } = useApp();
+  return useQuery({ queryKey: ["webhook-status"], queryFn: () => api.webhook() });
+}
+
 /** How often an open article is fetched again while its summary is on its way, and for how long. */
 const SUMMARY_POLL_MS = 5_000;
 const SUMMARY_POLL_TRIES = 36;
@@ -472,6 +479,9 @@ function moveCounts(client: QueryClient, { article, unread, starred }: CountsDel
   if (unread === 0 && starred === 0) return;
   const by = (count: number, delta: number) => Math.max(0, count + sign * delta);
   const generated = article.origin === "generated";
+  // Going by the feeds as last fetched: whether the article's feed is one that delivers little.
+  const feed = generated ? undefined : client.getQueryData<Feed[]>(["feeds"])?.find((entry) => entry.id === article.feedId);
+  const infrequent = feed !== undefined && isInfrequentFeed(feed);
   client.setQueryData<Counts>(["counts"], (counts) =>
     counts
       ? {
@@ -480,6 +490,7 @@ function moveCounts(client: QueryClient, { article, unread, starred }: CountsDel
           starred: by(counts.starred, starred),
           generatedUnread: generated ? by(counts.generatedUnread, unread) : counts.generatedUnread,
           uncategorizedUnread: !generated && article.categoryId === null ? by(counts.uncategorizedUnread, unread) : counts.uncategorizedUnread,
+          infrequentUnread: infrequent ? by(counts.infrequentUnread, unread) : counts.infrequentUnread,
           categories: counts.categories.map((entry) =>
             entry.categoryId === article.categoryId
               ? { ...entry, unread: by(entry.unread, unread), generatedUnread: generated ? by(entry.generatedUnread, unread) : entry.generatedUnread }

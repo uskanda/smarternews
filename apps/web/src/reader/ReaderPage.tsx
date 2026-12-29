@@ -1,3 +1,4 @@
+import { FEED_STATS_DAYS, INFREQUENT_FEED_MAX, MAX_MARK_SEEN } from "@smarternews/core/api";
 import type { Article, ArticleListQuery, ArticleSummary, Category, DigestTargetRequest, Feed, ListFormat, ListSort } from "@smarternews/core/api";
 import { useQueryClient, type InfiniteData, type Query } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -56,9 +57,11 @@ import {
   sortOptionsOf,
   targetFilter,
   targetScope,
+  INFREQUENT_LABEL,
   UNCATEGORIZED_LABEL,
   type ListTarget,
 } from "@smarternews/client";
+import { setFocusMode, useFocusMode } from "../lib/focus-mode.ts";
 import { PANES, usePanes } from "../lib/panes.ts";
 import { categorySettingsPath, listPathOf, topicEditPath } from "../lib/paths.ts";
 import { lineHeights } from "../styles/sizes.ts";
@@ -90,6 +93,8 @@ export type View =
   | "generated"
   /** The feed articles of every subscribed feed. One feed is `feed`. */
   | "feeds"
+  /** The feed articles of the feeds that deliver little. */
+  | "infrequent"
   | "uncategorized"
   | "recentlyRead"
   /** The reader's annotations: a list of annotations, not of articles. */
@@ -110,6 +115,7 @@ const TITLES: Record<Exclude<View, "category" | "category-generated" | "feed" | 
   starred: "スター",
   generated: GENERATED_LABEL,
   feeds: FEEDS_LABEL,
+  infrequent: INFREQUENT_LABEL,
   uncategorized: UNCATEGORIZED_LABEL,
   recentlyRead: RECENTLY_READ_LABEL,
   annotations: ANNOTATIONS_LABEL,
@@ -175,6 +181,16 @@ function EmptyList({
         <Link to="/unread" className={link}>
           「未読」を開く
         </Link>
+      </div>
+    );
+  }
+  if (view === "infrequent") {
+    return (
+      <div className="flex flex-col items-start gap-sm p-lg type-body-md">
+        <p>
+          {includeRead ? "ここに出す記事はありません。" : "ここに出す未読の記事はありません。"}
+          直近{FEED_STATS_DAYS}日に保存した記事が{INFREQUENT_FEED_MAX}件以下の購読フィードの記事が、ここに並びます。
+        </p>
       </div>
     );
   }
@@ -505,7 +521,15 @@ export function ReaderPage({ view }: { view: View }) {
   const current = articleId ?? (lastOpened?.key === listKey ? lastOpened.id : null);
   // The expanded list has no article pane: an article opened by its path, from a link, takes the screen alone, as
   // on a narrow screen, with the way back to the list.
-  const alone = layout === "narrow" || expanded;
+  // Focus mode is offered where the list and the article are side by side, while an article is open: it shows the
+  // article alone, as a narrow screen does. It ends when the article is closed, and with this screen.
+  const focusOffered = layout !== "narrow" && !expanded && articleId !== null;
+  const focusMode = useFocusMode() && focusOffered;
+  useEffect(() => {
+    if (!focusOffered) setFocusMode(false);
+  }, [focusOffered]);
+  useEffect(() => () => setFocusMode(false), []);
+  const alone = layout === "narrow" || expanded || focusMode;
   const listShown = !alone || articleId === null;
   const listWasShown = useRef(listShown);
   // Back in the list: where it was left, with the article last read in view and the focus on it. This comes
@@ -538,6 +562,22 @@ export function ReaderPage({ view }: { view: View }) {
   const scrollReadChosen = useScrollRead();
   // The annotations are no list of articles: nothing there is marked read by scrolling.
   const scrollReadOn = scrollReadChosen && target !== null && !searching && !recentlyRead && !isEvents && !isAnnotations && listShown;
+  /** Shows rows of the list read or unread without a request of its own: an unread list keeps the rows. */
+  const showManyRead = (ids: readonly number[], isRead: boolean) => {
+    const changed = new Set(ids);
+    setKept((current) => {
+      if (current.key !== listKey) return current;
+      // Copied from the rows shown now, for a row kept already too: the copy kept before may have an old title.
+      const shown = new Map(items.filter((item) => changed.has(item.id)).map((item) => [item.id, item]));
+      const known = new Set(current.items.map((item) => item.id));
+      const added = unreadOnly ? [...shown.values()].filter((item) => !known.has(item.id)) : [];
+      return {
+        key: listKey,
+        items: [...current.items, ...added].map((item) => (changed.has(item.id) ? { ...(shown.get(item.id) ?? item), isRead } : item)),
+      };
+    });
+    readPatch(ids, isRead);
+  };
   const scrollRead = useScrollToRead({
     enabled: scrollReadOn,
     scrollRef: listScroll,
@@ -545,21 +585,7 @@ export function ReaderPage({ view }: { view: View }) {
     rowsRef: listRows,
     items,
     resetKey: `${listKey}#${refreshes}`,
-    show: (ids, isRead) => {
-      const changed = new Set(ids);
-      setKept((current) => {
-        if (current.key !== listKey) return current;
-        // Copied from the rows shown now, for a row kept already too: the copy kept before may have an old title.
-        const shown = new Map(items.filter((item) => changed.has(item.id)).map((item) => [item.id, item]));
-        const known = new Set(current.items.map((item) => item.id));
-        const added = unreadOnly ? [...shown.values()].filter((item) => !known.has(item.id)) : [];
-        return {
-          key: listKey,
-          items: [...current.items, ...added].map((item) => (changed.has(item.id) ? { ...(shown.get(item.id) ?? item), isRead } : item)),
-        };
-      });
-      readPatch(ids, isRead);
-    },
+    show: showManyRead,
     onFailed: (retry) =>
       toast({ message: "スクロールした記事を既読にできませんでした", durationMs: 10_000, action: { label: "もう一度試す", run: retry } }),
   });
@@ -885,6 +911,53 @@ export function ReaderPage({ view }: { view: View }) {
     }
   }
 
+  /**
+   * Marks read the unread rows shown above the article chosen, in whatever order the list is in, and offers to undo
+   * it. The article chosen and the rows below it stay as they are, and so do rows held back or not loaded: only what
+   * the reader has passed is marked. Each row is sent with the version shown, so a follow-up since stays unread.
+   */
+  async function markAboveRead(chosenId: number) {
+    const at = items.findIndex((item) => item.id === chosenId);
+    if (at < 0) return;
+    const above = items.slice(0, at).filter((item) => !item.isRead);
+    if (above.length === 0) return void toast({ message: "選んだ記事より上に未読はありません" });
+    const shownIds = above.map((item) => item.id);
+    showManyRead(shownIds, true);
+    const marked: number[] = [];
+    try {
+      for (let start = 0; start < above.length; start += MAX_MARK_SEEN) {
+        const part = above.slice(start, start + MAX_MARK_SEEN).map(({ id, updatedAt }) => ({ id, updatedAt }));
+        marked.push(...(await api.markSeenRead(part)).ids);
+      }
+    } catch {
+      // What an earlier request marked is put back with the rest, so that the list says what the server holds.
+      if (marked.length > 0) await api.markUnread(marked).catch(() => undefined);
+      showManyRead(shownIds, false);
+      void client.invalidateQueries({ queryKey: ["counts"] });
+      return void toast({ message: "既読にできませんでした。もう一度試してください。" });
+    }
+    void client.invalidateQueries({ queryKey: ["counts"] });
+    void client.invalidateQueries({ queryKey: ["articles", { recentlyRead: "true" }] });
+    toast({
+      message: `${marked.length}件を既読にしました`,
+      durationMs: 10_000,
+      action: { label: "取り消す", run: () => void undoMarkAbove(marked, shownIds) },
+    });
+  }
+  /** Puts back to unread what marking the rows above marked, and shows those rows unread again where they are. */
+  async function undoMarkAbove(ids: number[], shownIds: number[]) {
+    try {
+      if (ids.length > 0) await api.markUnread(ids);
+    } catch {
+      toast({ message: "既読を取り消せませんでした", durationMs: 10_000, action: { label: "もう一度試す", run: () => void undoMarkAbove(ids, shownIds) } });
+      return;
+    }
+    showManyRead(shownIds, false);
+    for (const id of shownIds) scrollRead.exclude(id);
+    void client.invalidateQueries({ queryKey: ["counts"] });
+    void client.invalidateQueries({ queryKey: ["articles", { recentlyRead: "true" }] });
+  }
+
   function toggleParam(name: "read" | "min" | "unread" | "starred", value: string, on: boolean) {
     const next = new URLSearchParams(search);
     if (on) next.set(name, value);
@@ -1117,6 +1190,8 @@ export function ReaderPage({ view }: { view: View }) {
   // switch for the read events, but its unread ones are still a list to finish.
   const canMarkAll =
     listControls && (view === "unread" || readToggle || isEvents) && (visible.some((item) => !item.isRead) || Boolean(active.hasNextPage));
+  // The rows above the article chosen can be marked read where marking all as read is offered, once a row is chosen.
+  const aboveChosen = canMarkAll && !isEvents && selected && items.some((item) => item.id === selected.id) ? selected.id : null;
   useHotkeys(
     {
       // The list of annotations moves through its own rows.
@@ -1125,7 +1200,11 @@ export function ReaderPage({ view }: { view: View }) {
       Space: () => page(1),
       "Shift+Space": () => page(-1),
       // The same as the buttons and the toggle beside the list, and only while they are offered.
+      // The same as the button under the body, and only while it is shown.
+      f: focusOffered ? () => setFocusMode(!focusMode) : undefined,
       "Shift+A": canMarkAll ? () => void runMarkAll(markAllRead) : undefined,
+      // The same as the entry of the menu beside that button, and only while it is offered.
+      "Shift+M": aboveChosen !== null ? () => void runMarkAll(() => markAboveRead(aboveChosen)) : undefined,
       // The list of annotations is read again without a word: it has a button of its own for that.
       r: isAnnotations ? () => void refresh() : () => void refreshByUser(),
       u: readToggle ? () => toggleParam("read", "1", !includeRead) : undefined,
@@ -1162,7 +1241,7 @@ export function ReaderPage({ view }: { view: View }) {
   const previousItem = items[index - 1];
   const nextItem = items[index + 1];
   const neighbors: ArticleNeighbors | null =
-    layout === "narrow" && articleId !== null && index !== -1
+    (layout === "narrow" || focusMode) && articleId !== null && index !== -1
       ? {
           previous: previousItem ? { title: headline(previousItem), to: articlePath(previousItem.id) } : null,
           next: nextItem ? { title: headline(nextItem), to: articlePath(nextItem.id) } : null,
@@ -1215,7 +1294,11 @@ export function ReaderPage({ view }: { view: View }) {
           <Button className="rounded-r-none!" aria-label="すべて既読にする" title="すべて既読にする" disabled={markingAll} onClick={() => void runMarkAll(markAllRead)}>
             すべて既読
           </Button>
-          <MarkOlderMenu disabled={markingAll} onChoose={(period) => void runMarkAll(() => markOlderRead(period))} />
+          <MarkOlderMenu
+            disabled={markingAll}
+            onChoose={(period) => void runMarkAll(() => markOlderRead(period))}
+            onChooseAbove={aboveChosen !== null ? () => void runMarkAll(() => markAboveRead(aboveChosen)) : undefined}
+          />
         </span>
       ) : null}
       {/* While rows are held, the button that reads the list again says how many: it takes their place, as a
@@ -1466,6 +1549,7 @@ export function ReaderPage({ view }: { view: View }) {
               {...articleViewProps(articleId)}
               backTo={alone ? listPath : null}
               neighbors={neighbors}
+              focusMode={focusOffered ? { on: focusMode, onToggle: () => setFocusMode(!focusMode) } : null}
               focusAnnotation={focusAnnotation}
             />
           )}

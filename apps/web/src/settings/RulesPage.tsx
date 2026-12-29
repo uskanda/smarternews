@@ -1,7 +1,9 @@
 import type { Category, Feed, Rule } from "@smarternews/core/api";
 import { useRef, useState } from "react";
 import { Link } from "react-router";
-import { useCategories, useFeeds, useRules } from "../api/queries.ts";
+import { WEBHOOK_MAX_ATTEMPTS, type WebhookDelivery } from "@smarternews/core/api";
+import { formatClock, formatDay } from "@smarternews/client";
+import { useCategories, useFeeds, useRules, useTimeZone, useWebhookStatus } from "../api/queries.ts";
 import { useApp } from "../app/context.ts";
 import { useToast } from "../shell/toast.tsx";
 import { ConfirmDialog } from "../ui/ConfirmDialog.tsx";
@@ -104,7 +106,63 @@ function RuleRow({
   );
 }
 
-/** Rules that star, mark read, notify or ask for the summary of new feed articles. */
+const DELIVERY_STATE: Record<WebhookDelivery["state"], string> = { waiting: "送信待ち", delivered: "送信済み", failed: "送れませんでした" };
+
+/** Why a sending failed, in the app's words. The server says a status or a kind of failure, never what the receiver answered. */
+function deliveryReason(error: string): string {
+  if (error === "not configured") return "送り先が決まっていません";
+  if (error === "timed out") return "時間内に応答がありませんでした";
+  if (error === "could not connect") return "送り先につながりませんでした";
+  if (error === "too old to send") return "1日以上送れなかったので、取りやめました";
+  const redirect = /^redirect \(HTTP status (\d{3})\) not followed$/.exec(error);
+  if (redirect) return `送り先が転送を返しました（${redirect[1]}）。転送先へは送りません`;
+  const status = /^HTTP status (\d{3})$/.exec(error);
+  return status ? `送り先が ${status[1]} を返しました` : "送れませんでした";
+}
+
+/**
+ * The webhook as the server has it, and what became of the latest articles rules sent. Shown once a rule sends
+ * to the webhook or something was sent, so that a server that never uses it shows nothing.
+ */
+function WebhookSection({ used }: { used: boolean }) {
+  const status = useWebhookStatus().data;
+  const timeZone = useTimeZone();
+  if (!status || (!used && status.recent.length === 0)) return null;
+  return (
+    <section aria-label="Webhook" className={SECTION}>
+      <h2 className="type-headline-md">Webhook</h2>
+      <p className="max-w-measure-article type-body-md">
+        {status.configured
+          ? `送り先は ${status.host} です。${status.signed ? "リクエストに署名を付けています。" : "リクエストに署名を付けていません。"}`
+          : "送り先が決まっていません。サーバーの config.yaml の webhook.url に送り先を書いて、サーバーを起動し直すと送ります。"}
+        送り先はサーバーの設定ファイルでだけ変えられます。
+      </p>
+      <p className="type-body-md text-on-surface-muted">
+        送信待ち {status.waiting}件、送れなかったもの {status.failed}件（直近7日）。送れないときは、1分後、5分後、30分後にやり直し、{WEBHOOK_MAX_ATTEMPTS}回で取りやめます。
+      </p>
+      {status.recent.length > 0 ? (
+        <ul aria-label="最近の送信" className="flex flex-col type-body-md">
+          {status.recent.map((delivery) => (
+            <li key={delivery.articleId} className="flex flex-wrap items-baseline gap-x-md gap-y-xs border-b border-outline py-xs">
+              <Link to={`/all/${delivery.articleId}`} className="tap text-primary underline underline-offset-4">
+                {delivery.title}
+              </Link>
+              <span className="tabular-nums text-on-surface-muted">
+                {formatDay(delivery.requestedAt, timeZone).date} {formatClock(delivery.requestedAt, timeZone)}
+              </span>
+              <span className={delivery.state === "failed" ? "text-error" : "text-on-surface-muted"}>
+                {DELIVERY_STATE[delivery.state]}
+                {delivery.lastError ? `（${deliveryReason(delivery.lastError)}）` : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+/** Rules that star, mark read, notify, ask for the summary of new feed articles, or send them to the webhook. */
 export function RulesPage() {
   return (
     <UnsavedGuard>
@@ -148,6 +206,7 @@ function Rules() {
           ))}
         </ul>
       </section>
+      <WebhookSection used={rules.data?.some((rule) => rule.actions.includes("webhook")) ?? false} />
     </div>
   );
 }

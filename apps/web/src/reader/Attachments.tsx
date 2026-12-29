@@ -24,7 +24,7 @@ export function Attachments({ article }: { article: Pick<Article, "attachments">
                   <ArticleImage src={relayedImageUrl("", display.src) ?? ""} alt={display.alt} />
                 </a>
               ) : (
-                <ArticleImage src={relayedImageUrl("", display.src) ?? ""} alt={display.alt} />
+                <ArticleImage src={relayedImageUrl("", display.src) ?? ""} alt={display.alt} zoom />
               )
             ) : (
               <>

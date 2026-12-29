@@ -36,7 +36,7 @@ providers:
   #   apiKeyEnv: LOCAL_LLM_API_KEY     # name of an environment variable; the key never goes in this file
   #   structuredOutput: json_schema    # or "prompt" for servers without response_format support
 
-# Which provider runs each task. A task that is not listed uses `default`; `summarize` and `translate` use `fast`,
+# Which provider runs each task. A task that is not listed uses `default`; `summarize`, `translate` and `answerQuestion` use `fast`,
 # and `proposeSelectors`, `digest` and `proposeTopicRewrite` use `smart`, when they are not listed.
 tasks:
   default: smart
@@ -47,6 +47,7 @@ tasks:
   proposeSelectors: smart # selectors for a web feed, when you ask for candidates
   digest: smart           # the digests made at the times of the settings
   proposeTopicRewrite: smart   # new wordings of a topic, when you ask for them in its editor
+  answerQuestion: fast    # answers to a question about the open article, when you ask one
 
 # Translation of the subscribed feeds that have it switched on. Without `google`, the model translates.
 translation:
@@ -63,6 +64,7 @@ limits:
   digestsPerDay: 4        # calls for digests, counted apart from the calls of runs; 0 makes no digest
   topicTrialsPerDay: 30   # calls of topic trials; they count towards llmCallsPerDay too; 0 switches trials off
   topicRewritesPerDay: 20 # calls that propose a rewrite of a topic; they count towards llmCallsPerDay too; 0 switches them off
+  articleQuestionsPerDay: 30   # calls that answer a question about an article; they count towards llmCallsPerDay too; 0 switches them off
   judgeBatchSize: 30      # candidates judged per model call
   pagesPerRun: 20         # article pages fetched per run
   subscriptionCandidatesPerRun: 60  # feed articles a run judges, newest first, from the feeds of its category that are topic sources; 0 takes none

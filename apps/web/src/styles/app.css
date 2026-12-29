@@ -345,6 +345,25 @@
     border-radius: var(--radius-md);
   }
 
+  /* The button around an image that can be enlarged: it takes the room of the image and shows nothing of its own. */
+  :is(.article-body, .attachment-list) .article-image-zoom {
+    display: block;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: zoom-in;
+  }
+
+  :is(.article-body, .attachment-list) .article-image-zoom:disabled {
+    cursor: default;
+  }
+
+  :is(.article-body, .attachment-list) .article-image-zoom:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
   /* The list sets the attachments apart by its own gaps. */
   .attachment-list .article-image {
     margin-block: 0;

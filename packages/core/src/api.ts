@@ -316,6 +316,38 @@ export const topicTrialSchema = z.object({
 });
 export type TopicTrial = z.infer<typeof topicTrialSchema>;
 
+/** The most characters a question about an article may have. */
+export const ARTICLE_QUESTION_MAX_CHARS = 500;
+/** The most characters of an answer to a question about an article. */
+export const ARTICLE_ANSWER_MAX_CHARS = 2000;
+/** Of an article's text, this much is given to the model with a question, counted from its start. */
+export const ARTICLE_QUESTION_TEXT_CHARS = 20_000;
+
+/** A question a reader asks about one article. */
+export const articleQuestionSchema = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((text) => [...text].length <= ARTICLE_QUESTION_MAX_CHARS, { message: `at most ${ARTICLE_QUESTION_MAX_CHARS} characters`, params: { code: "too_long", maximum: ARTICLE_QUESTION_MAX_CHARS, unit: "characters" } }),
+});
+export type ArticleQuestion = z.infer<typeof articleQuestionSchema>;
+
+/**
+ * The answer to a question about an article: answered, or not asked of the model because an allowance is used
+ * up. `answer` is null unless answered. Nothing of it is stored.
+ */
+export const articleAnswerSchema = z.object({
+  status: z.enum(["answered", "limit", "day", "budget"]),
+  /** Written by a model from the article alone, in the output language. */
+  answer: z.string().nullable(),
+  /** False when the article does not say what was asked: the answer then says so and tells nothing else. */
+  answerable: z.boolean(),
+  /** True when the article was longer than what the model was given, so the answer rests on its start only. */
+  truncated: z.boolean(),
+});
+export type ArticleAnswer = z.infer<typeof articleAnswerSchema>;
+
 /** A new wording of a topic that the model proposes, and what it changed. */
 export const topicRewriteProposalSchema = z.object({
   text: z.string(),
@@ -726,6 +758,8 @@ export const articleListQuerySchema = z.object({
   category: z.coerce.number().int().optional(),
   /** Only articles of feeds without a category. */
   uncategorized: z.enum(["true"]).optional(),
+  /** Only the feed articles of the feeds that deliver little (`isInfrequentFeed`). */
+  infrequent: z.enum(["true"]).optional(),
   origin: originSchema.optional(),
   feed: z.coerce.number().int().optional(),
   kind: kindSchema.optional(),
@@ -843,6 +877,8 @@ export type ArticleUpdate = z.infer<typeof articleUpdateSchema>;
 export const markReadSchema = z.object({
   categoryId: z.number().int().optional(),
   uncategorized: z.literal(true).optional(),
+  /** Only the feed articles of the feeds that deliver little (`isInfrequentFeed`). */
+  infrequent: z.literal(true).optional(),
   origin: originSchema.optional(),
   feedId: z.number().int().optional(),
   minImportance: importanceSchema.optional(),
@@ -884,6 +920,8 @@ export const countsSchema = z.object({
   starred: z.number().int(),
   generatedUnread: z.number().int(),
   uncategorizedUnread: z.number().int(),
+  /** Unread feed articles of the feeds that deliver little (`isInfrequentFeed`). */
+  infrequentUnread: z.number().int(),
   categories: z.array(
     z.object({
       categoryId: z.number().int(),
@@ -1079,6 +1117,17 @@ export type Feed = z.infer<typeof feedSchema>;
 
 /** How many days the stats of a feed look back, counted from when its articles were stored. */
 export const FEED_STATS_DAYS = 30;
+
+/**
+ * The most articles a feed may have stored within the last `FEED_STATS_DAYS` days and still count as one that
+ * delivers little: its articles are listed together, so that they are not lost among the feeds that deliver much.
+ */
+export const INFREQUENT_FEED_MAX = 5;
+
+/** Whether the feed delivers little: at most `INFREQUENT_FEED_MAX` articles stored within the last `FEED_STATS_DAYS` days. */
+export function isInfrequentFeed(feed: { recentArticleCount: number }): boolean {
+  return feed.recentArticleCount <= INFREQUENT_FEED_MAX;
+}
 
 /** What became of the articles a feed delivered within the last `FEED_STATS_DAYS` days. */
 export const feedStatsSchema = z.object({
@@ -1329,7 +1378,7 @@ export type FilterArticlesQuery = z.infer<typeof filterArticlesQuerySchema>;
 // ---- rules -------------------------------------------------------------------------------------
 
 /** What a rule does to a feed article when it is first stored. */
-export const ruleActionSchema = z.enum(["star", "read", "notify", "summarize"]);
+export const ruleActionSchema = z.enum(["star", "read", "notify", "summarize", "webhook"]);
 export type RuleAction = z.infer<typeof ruleActionSchema>;
 export const RULE_ACTIONS = ruleActionSchema.options;
 
@@ -1354,6 +1403,39 @@ const ruleFields = {
     .refine((actions) => new Set(actions).size === actions.length, "an action is chosen twice"),
   enabled: z.boolean(),
 };
+
+/** How often the sending of one article to the webhook is tried before it is given up. */
+export const WEBHOOK_MAX_ATTEMPTS = 4;
+
+/** What became of sending one article to the webhook. */
+export const webhookDeliverySchema = z.object({
+  articleId: z.number().int(),
+  title: z.string(),
+  requestedAt: z.string(),
+  attempts: z.number().int(),
+  /** `waiting` until it is delivered or given up after `WEBHOOK_MAX_ATTEMPTS` attempts. */
+  state: z.enum(["waiting", "delivered", "failed"]),
+  deliveredAt: z.string().nullable(),
+  /** Why the last attempt failed: a status or a kind of failure. Null when none failed. */
+  lastError: z.string().nullable(),
+});
+export type WebhookDelivery = z.infer<typeof webhookDeliverySchema>;
+
+/** The webhook of the configuration file as the screens see it: never its whole address, and never its secret. */
+export const webhookStatusSchema = z.object({
+  /** False while `webhook.url` is not in config.yaml: nothing is sent then. */
+  configured: z.boolean(),
+  /** The host of the address, for telling where articles go. Null while not configured. */
+  host: z.string().nullable(),
+  /** Whether the requests are signed. */
+  signed: z.boolean(),
+  waiting: z.number().int(),
+  /** Given up within the last seven days. */
+  failed: z.number().int(),
+  /** The latest requests, newest first. */
+  recent: z.array(webhookDeliverySchema),
+});
+export type WebhookStatus = z.infer<typeof webhookStatusSchema>;
 
 export const ruleCreateSchema = z.object({ ...ruleFields, enabled: ruleFields.enabled.optional() });
 export type RuleCreate = z.infer<typeof ruleCreateSchema>;
@@ -1500,6 +1582,7 @@ export const taskNameSchema = z.enum([
   "proposeSelectors",
   "digest",
   "proposeTopicRewrite",
+  "answerQuestion",
 ]);
 export type TaskName = z.infer<typeof taskNameSchema>;
 

@@ -63,6 +63,7 @@ function setup(options: {
     digestsPerDay?: number;
     topicTrialsPerDay?: number;
     topicRewritesPerDay?: number;
+    articleQuestionsPerDay?: number;
   };
   timeoutMs?: number;
   timeZone?: string;
@@ -86,6 +87,7 @@ function setup(options: {
       proposeSelectors: first,
       digest: first,
       proposeTopicRewrite: first,
+      answerQuestion: first,
       ...options.assignment,
     },
     limits: options.limits ?? { llmCallsPerRun: 40, llmCallsPerDay: 300 },
@@ -705,7 +707,7 @@ describe("TaskRunner and the monthly budget", () => {
 
     expect(status).toMatchObject({ periodStart: "2026-10-10", periodEnd: "2026-11-09", monthlyBudgetUsd: 100, warnRatio: 0.8, unknownCostCalls: 1 });
     expect(status.spentUsd).toBeCloseTo(4.6, 8);
-    expect(status.byTask).toEqual({ interpret: 0, search: 0, judge: 1.2, cluster: 0, write: 3.4, summarize: 0, translate: 0, proposeSelectors: 0, digest: 0, proposeTopicRewrite: 0 });
+    expect(status.byTask).toEqual({ interpret: 0, search: 0, judge: 1.2, cluster: 0, write: 3.4, summarize: 0, translate: 0, proposeSelectors: 0, digest: 0, proposeTopicRewrite: 0, answerQuestion: 0 });
     expect(status.byProvider).toEqual({ fast: 1.2, smart: 3.4, cli: 0 });
   });
 });

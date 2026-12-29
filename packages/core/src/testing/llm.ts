@@ -26,6 +26,7 @@ export function fakeLlm(
       digestsPerDay?: number;
       topicTrialsPerDay?: number;
       topicRewritesPerDay?: number;
+      articleQuestionsPerDay?: number;
     };
     timeZone?: string;
     timeoutMs?: number;

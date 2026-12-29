@@ -15,6 +15,7 @@
 | `apps/web` | Webの画面。APIだけを使う。テストは実物のAPIに対して動かす |
 | `apps/mobile` | Androidアプリ（Expo）。APIだけを使う。`android` のディレクトリは生成物で、設定は `app.config.ts` に書く |
 | `packages/client` | Webとアプリが共有する処理。APIの呼び出し、日時の整形、通知する記事の選び方。画面の部品とNodeの機能に依存させない |
+| `packages/mcp` | MCPサーバー。標準入出力で動き、APIだけを使う。記事を読む道具と、起動時に許したときだけ既読とスターの道具を持つ。購読、削除、設定の変更、URLの取得の道具は足さない |
 | `PRODUCT.md`、`DESIGN.md` | 画面の前提と、配色・書体・間隔の値。色や大きさは先に `DESIGN.md` へ足し、`pnpm run tokens` でCSSに反映する |
 | `scripts/` | `make verify` が呼ぶ検査 |
 | `docs/` | 利用者向けの文書（英語）。APIとプロバイダーの設定 |

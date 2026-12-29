@@ -5,7 +5,7 @@ import { makeServer, renderApp } from "../testing/harness.tsx";
 
 const HOUR = 3_600_000;
 const list = () => screen.getByRole("region", { name: "記事の一覧" });
-const menuButton = () => screen.getByRole("button", { name: "期間を選んで既読にする" });
+const menuButton = () => screen.getByRole("button", { name: "範囲を選んで既読にする" });
 
 /**
  * Category A holds an article of 42 hours ago and one of 6 hours ago, and category C one unread article. The list
@@ -45,7 +45,7 @@ describe("marking the articles older than a period as read", () => {
 
     await user.click(button);
 
-    const menu = screen.getByRole("menu", { name: "期間を選んで既読にする" });
+    const menu = screen.getByRole("menu", { name: "範囲を選んで既読にする" });
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["1日より古い記事", "3日より古い記事", "1週間より古い記事"]);
     expect(button).toHaveAttribute("aria-expanded", "true");
   });
@@ -162,7 +162,7 @@ describe("marking the articles older than a period as read", () => {
     await screen.findByRole("heading", { level: 1, name: "最近読んだ記事" });
 
     expect(screen.queryByRole("button", { name: "すべて既読にする" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "期間を選んで既読にする" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "範囲を選んで既読にする" })).not.toBeInTheDocument();
   });
 
   it("holds both buttons and Shift+A while the marking waits for its answer, and sends it once", async () => {

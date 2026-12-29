@@ -13,6 +13,7 @@ import {
   SummaryWorker,
   DigestWorker,
   TranslationService,
+  WebhookWorker,
   type ArticleContent,
   type Category,
   type Kind,
@@ -66,9 +67,14 @@ export function testServer(
     /** Answers the task that proposes a rewrite of a topic. Without it, a call of the task fails the test. */
     proposeTopicRewrite?: FakeHandler;
     topicRewritesPerDay?: number;
+    /** Answers a question about an article. Without it, a call of the task fails the test. */
+    answerQuestion?: FakeHandler;
+    articleQuestionsPerDay?: number;
     /** Makes every provider one that costs money, at these prices. */
     pricing?: ModelPricing;
     budget?: { monthlyBudgetUsd: number; warnRatio: number; resetDay: number };
+    /** The webhook of the server. Its requests go to the stand-in sites. Left out, the server has none. */
+    webhook?: { url: string; secret?: string };
   } = {},
 ) {
   const db = createTestDb();
@@ -84,6 +90,7 @@ export function testServer(
       ...(options.interpret ? { interpret: options.interpret } : {}),
       ...(options.judge ? { judge: options.judge } : {}),
       ...(options.proposeTopicRewrite ? { proposeTopicRewrite: options.proposeTopicRewrite } : {}),
+      ...(options.answerQuestion ? { answerQuestion: options.answerQuestion } : {}),
     },
     {
       webSearch: options.webSearch,
@@ -94,7 +101,8 @@ export function testServer(
       options.selectorProposalsPerDay === undefined &&
       options.digestsPerDay === undefined &&
       options.topicTrialsPerDay === undefined &&
-      options.topicRewritesPerDay === undefined
+      options.topicRewritesPerDay === undefined &&
+      options.articleQuestionsPerDay === undefined
         ? {}
         : {
             limits: {
@@ -105,6 +113,7 @@ export function testServer(
               ...(options.digestsPerDay === undefined ? {} : { digestsPerDay: options.digestsPerDay }),
               ...(options.topicTrialsPerDay === undefined ? {} : { topicTrialsPerDay: options.topicTrialsPerDay }),
               ...(options.topicRewritesPerDay === undefined ? {} : { topicRewritesPerDay: options.topicRewritesPerDay }),
+              ...(options.articleQuestionsPerDay === undefined ? {} : { articleQuestionsPerDay: options.articleQuestionsPerDay }),
             },
           }),
     },
@@ -145,10 +154,20 @@ export function testServer(
   const imageFetcher = new Fetcher({ userAgent: "test", hostIntervalMs: 0, timeoutMs: 1000, maxBytes: 5_000_000, fetchImpl: site.fetchImpl, clock, sleep: async () => {} });
   const imageCache = new ImageCache({ dir: join(tmpdir(), `sn-test-images-${randomUUID()}`), maxBytes: 100_000_000, maxAgeMs: 7 * 86_400_000, clock });
   const images = { key: IMAGE_KEY, proxy: new ImageProxy({ fetcher: imageFetcher, cache: imageCache, log: () => {} }) };
+  // What rules ask for is sent when a test tells the worker to look: `webhooks.tick()`, then `webhooks.idle()`.
+  const webhooks = new WebhookWorker({
+    db,
+    clock,
+    destination: options.webhook ? { url: options.webhook.url, secret: options.webhook.secret ?? null } : null,
+    userAgent: "test",
+    fetchImpl: site.fetchImpl,
+    log: () => {},
+  });
   const app = createApp({
     db,
     clock,
     queue,
+    webhooks,
     runner: llm.runner,
     fetcher,
     poller,
@@ -182,6 +201,7 @@ export function testServer(
     summarizer,
     fullContent,
     digests,
+    webhooks,
     trials,
     imageKey: IMAGE_KEY,
     /** What the stand-in for the translation API was asked. Null on a server without a key. */

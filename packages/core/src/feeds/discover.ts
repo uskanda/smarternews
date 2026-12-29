@@ -3,6 +3,7 @@ import { DomainError } from "../errors.ts";
 import type { Fetcher } from "../fetch/http.ts";
 import { normalizeUrl } from "../fetch/url.ts";
 import { parseSubscription } from "../sources/feed.ts";
+import { knownFeedUrls } from "./shortcuts.ts";
 
 export interface DiscoveredFeed {
   url: string;
@@ -72,13 +73,31 @@ async function commonFeed(fetcher: Fetcher, pageUrl: string): Promise<Discovered
   return null;
 }
 
+/** Those of the addresses that answer with a feed, in the order given, each with the title the feed has. */
+async function feedsAt(fetcher: Fetcher, urls: string[]): Promise<DiscoveredFeed[]> {
+  const feeds: DiscoveredFeed[] = [];
+  for (const url of urls) {
+    try {
+      const response = await fetcher.get(url, { maxBytes: fetcher.feedMaxBytes });
+      if (response.status < 200 || response.status >= 300) continue;
+      feeds.push({ url: normalizeUrl(url), title: parseSubscription(response.text).title });
+    } catch {
+      // not fetched or not a feed: the page is read instead
+    }
+  }
+  return feeds;
+}
+
 /**
- * The feeds behind a URL. When the URL is a feed, that is the one answer; when it is a page, the answers are
+ * The feeds behind a URL. A page of a site whose feeds follow from the address of the page (`knownFeedUrls`)
+ * gets those feeds without the page being read, when they answer. Otherwise: when the URL is a feed, that is the one answer; when it is a page, the answers are
  * the feeds the page points to with `<link rel="alternate">`. A page that points to none gets the first feed
  * found at a common place under its origin. Nothing is subscribed. The URL is fetched under the size limit of
  * feeds, since it may be one; read as a page, it is held to the limit of pages.
  */
 export async function discoverFeeds(fetcher: Fetcher, url: string): Promise<DiscoveredFeed[]> {
+  const known = await feedsAt(fetcher, knownFeedUrls(url));
+  if (known.length > 0) return known;
   let response;
   try {
     response = await fetcher.get(url, { maxBytes: fetcher.feedMaxBytes });
@@ -101,6 +120,12 @@ export async function discoverFeeds(fetcher: Fetcher, url: string): Promise<Disc
     if (!found.has(feedUrl)) found.set(feedUrl, { url: feedUrl, title: link.title });
   }
   if (found.size > 0) return [...found.values()];
+  // A page that names its lasting address, as the page of a YouTube handle names its channel, is tried by that.
+  for (const link of pageLinks(response.text, response.url)) {
+    if (!link.rel.includes("canonical") || normalizeUrl(link.url) === normalizeUrl(url)) continue;
+    const canonical = await feedsAt(fetcher, knownFeedUrls(link.url));
+    if (canonical.length > 0) return canonical;
+  }
   const common = await commonFeed(fetcher, response.url);
   return common ? [common] : [];
 }

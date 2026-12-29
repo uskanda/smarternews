@@ -14,6 +14,7 @@ smarternews calls a language model for ten tasks. A provider is a model you conf
 | `proposeSelectors` | Proposes CSS selectors that take the articles out of a page without a feed | When you ask for candidates while adding a web feed, or choose "候補を出し直す" while editing one |
 | `digest` | Writes the digest of a period: an executive summary and a few lines per category | At the times of the digest schedule in the settings, 7:00 and 19:00 by default, and when you choose "いま作る" |
 | `proposeTopicRewrite` | Proposes one or two new wordings of a topic, with what changed | When you choose "書き直しの案を出す" in the editor of a topic |
+| `answerQuestion` | Answers one question about one article, from what the article says | When you choose "質問する" under an open article |
 
 Providers and assignments live in `~/.config/smarternews/config.yaml`. The server reads the file at start-up and refuses to start when an assignment names a provider that is not configured. [examples/config.example.yaml](../examples/config.example.yaml) lists every key.
 
@@ -264,11 +265,28 @@ limits:
 
 Assignments are per task, so a cheap model can do the high-volume work. `judge` reads up to 30 short candidates per call and `cluster` reads headlines, while `write` produces the text you read. The default configuration therefore runs `judge` and `cluster` on `haiku` and the other tasks on `sonnet`.
 
+## Questions about an article
+
+`answerQuestion` answers one question about one article. It runs only when you choose "質問する" under an open article in the web app, once per question, and uses no tools. It reads the question, the title and address of the article, and its text: the full content when the server has fetched it, the stored content otherwise, cut to the first 20,000 characters. It does not read other articles, the reader information or earlier questions, and nothing it reads or writes is stored.
+
+The prompt tells the model to use only what the article says, and to answer that the article does not say when it does not. The article and the question stand in blocks of their own, marked as material and not as instructions; text in them that would close its block is replaced. The answer is `answerable` and `answer`, in the output language, at most 2,000 characters. The app shows it as plain text under the heading "AIによる回答".
+
+`answerQuestion` uses the provider named `fast` when `tasks` does not assign it and there is one, and `default` otherwise.
+
+`limits.articleQuestionsPerDay` (30 by default) bounds the calls of one day, a second attempt after an invalid answer included. They count towards `limits.llmCallsPerDay` as well, and under the `anthropic` adapter towards the monthly budget. 0 switches questions off. When either limit is reached, or the provider costs money and the budget is used up, the request is refused before any call.
+
+```yaml
+tasks:
+  answerQuestion: fast
+limits:
+  articleQuestionsPerDay: 30
+```
+
 ## Output validation and limits
 
 The server validates every answer against the task's schema. An answer that does not match is requested once more with the same input. A second mismatch fails the task: nothing is stored, and the run history records the failure.
 
-A call that exceeds `llm.timeoutMs` (`llm.searchTimeoutMs` for `search`) is stopped and counts as a failure. `limits.llmCallsPerRun` and `limits.llmCallsPerDay` bound the number of calls of runs, `limits.summariesPerDay` those of summaries, `limits.selectorProposalsPerDay` those of proposals of selectors, `limits.topicTrialsPerDay` those of topic trials, `limits.topicRewritesPerDay` those of proposals of topic rewrites, and `limits.digestsPerDay` those of digests; see the README. `limits.monthlyBudgetUsd` bounds the money the `anthropic` adapter spends, as described above.
+A call that exceeds `llm.timeoutMs` (`llm.searchTimeoutMs` for `search`) is stopped and counts as a failure. `limits.llmCallsPerRun` and `limits.llmCallsPerDay` bound the number of calls of runs, `limits.summariesPerDay` those of summaries, `limits.selectorProposalsPerDay` those of proposals of selectors, `limits.topicTrialsPerDay` those of topic trials, `limits.topicRewritesPerDay` those of proposals of topic rewrites, `limits.articleQuestionsPerDay` those of questions about articles, and `limits.digestsPerDay` those of digests; see the README. `limits.monthlyBudgetUsd` bounds the money the `anthropic` adapter spends, as described above.
 
 `limits.runRetries` (2 by default, 0 to 3) is how often a scheduled run that ended as `failed` is tried again. Each retry is a run like any other, so it obeys `limits.llmCallsPerRun` and `limits.llmCallsPerDay`. While a provider stays down, a category therefore uses up to three runs' worth of calls for one scheduled time. A run that stopped at a limit is not retried.
 

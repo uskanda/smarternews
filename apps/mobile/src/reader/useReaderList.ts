@@ -16,6 +16,7 @@ import {
   sortOptionsOf,
   targetFilter,
   targetScope,
+  INFREQUENT_LABEL,
   UNCATEGORIZED_LABEL,
   type ListTarget,
 } from "@smarternews/client";
@@ -87,6 +88,7 @@ const TITLES: Record<Exclude<View, "category" | "feed">, string> = {
   starred: "スター",
   generated: GENERATED_LABEL,
   feeds: FEEDS_LABEL,
+  infrequent: INFREQUENT_LABEL,
   uncategorized: UNCATEGORIZED_LABEL,
   recentlyRead: RECENTLY_READ_LABEL,
   // Not in the drawer: the app shows annotations in the article only.

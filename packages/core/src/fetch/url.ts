@@ -19,6 +19,29 @@ export function normalizeUrl(url: string): string {
 }
 
 /**
+ * A URL as a reader follows it: without the tracking parameters, and otherwise character for character as it
+ * was written. The fragment stays, as it names a place in the page. A URL without such a parameter, and what is
+ * no URL over HTTP or HTTPS, comes back unchanged.
+ */
+export function stripTrackingParameters(url: string): string {
+  const match = /^(https?:\/\/[^?#]*)\?([^#]*)(#.*)?$/i.exec(url);
+  if (!match) return url;
+  const [, base = "", query = "", fragment = ""] = match;
+  const kept = query.split("&").filter((part) => {
+    const raw = part.split("=", 1)[0] ?? "";
+    let name = raw;
+    try {
+      name = decodeURIComponent(raw.replaceAll("+", " "));
+    } catch {
+      // A name that is not valid percent-encoding is no tracking parameter this knows.
+    }
+    return !TRACKING_PARAMETERS.test(name);
+  });
+  if (kept.length === query.split("&").length) return url;
+  return `${base}${kept.length > 0 ? `?${kept.join("&")}` : ""}${fragment}`;
+}
+
+/**
  * The site a URL belongs to, as candidates are counted and blocked by: the host, lowercased, without a trailing dot
  * and without a leading `www.`. Subdomains stay apart. Empty for what is not a URL.
  */

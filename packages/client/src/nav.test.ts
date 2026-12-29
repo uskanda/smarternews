@@ -62,7 +62,7 @@ const counts: Counts = {
   unread: 12,
   starred: 2,
   generatedUnread: 3,
-  uncategorizedUnread: 4,
+  uncategorizedUnread: 4, infrequentUnread: 0,
   categories: [
     { categoryId: 1, unread: 6, total: 20, generatedUnread: 1, generatedTotal: 8 },
     { categoryId: 2, unread: 2, total: 5, generatedUnread: 2, generatedTotal: 5 },
@@ -89,14 +89,14 @@ function outline(model: ReturnType<typeof buildNav>): string[] {
 }
 
 describe("buildNav", () => {
-  it("lists the seven views, then each category with the generated articles and its feeds below it", () => {
+  it("lists the views, then each category with the generated articles and its feeds below it", () => {
     const model = buildNav({
       categories: [category(1, "Tools"), category(2, "Cars")],
       feeds: [feed(10, "Blog", 1), feed(11, "Releases", 1)],
       counts,
     });
     expect(model.starred).toBe(2);
-    expect(outline(model)).toEqual(["未読 12", "すべて 0", "スター 0", "AI生成 3", "購読フィード 9", "最近読んだ記事 0", "注釈 0", "Tools 6", "  AI生成 1", "  Blog 5", "  Releases 0", "Cars 2"]);
+    expect(outline(model)).toEqual(["未読 12", "すべて 0", "スター 0", "AI生成 3", "購読フィード 9", "更新の少ないフィード 0", "最近読んだ記事 0", "注釈 0", "Tools 6", "  AI生成 1", "  Blog 5", "  Releases 0", "Cars 2"]);
   });
 
   it("counts beside 購読フィード the unread articles that are not generated, and never less than zero", () => {
@@ -112,6 +112,19 @@ describe("buildNav", () => {
     expect(model.views.map((view) => view.label).slice(3, 5)).toEqual(["AI生成", "購読フィード"]);
   });
 
+  it("shows 更新の少ないフィード below 購読フィード while a feed is subscribed, with the unread articles of the feeds that deliver little", () => {
+    const labels = (feeds: Feed[]) => buildNav({ categories: [category(2, "Cars")], feeds, counts: { ...counts, infrequentUnread: 3 } }).views.map((view) => `${view.label} ${view.unread}`);
+    expect(labels([feed(10, "Blog", 2)]).slice(4, 6)).toEqual(["購読フィード 9", "更新の少ないフィード 3"]);
+    expect(labels([])).not.toContain("更新の少ないフィード 3");
+    expect(targetFilter({ type: "infrequent" })).toEqual({ infrequent: "true" });
+    expect(targetScope({ type: "infrequent" })).toEqual({ infrequent: true });
+    expect(parseListKey(listKey({ type: "infrequent" }))).toEqual({ type: "infrequent" });
+    expect(hasSortMenu({ type: "infrequent" }, [])).toBe(false);
+    expect(hasReadToggle({ type: "infrequent" })).toBe(true);
+    expect(hasListControls({ type: "infrequent" })).toBe(true);
+    expect(hasImportanceFilter({ type: "infrequent" })).toBe(false);
+  });
+
   it("puts nothing below a category without feeds", () => {
     const model = buildNav({ categories: [category(2, "Cars")], feeds: [], counts });
     expect(model.groups).toEqual([expect.objectContaining({ children: [] })]);
@@ -119,7 +132,7 @@ describe("buildNav", () => {
 
   it("gathers feeds without a category under 未分類, last, without an entry for generated articles", () => {
     const model = buildNav({ categories: [category(1, "Tools")], feeds: [feed(12, "Loose", null)], counts });
-    expect(outline(model).slice(7)).toEqual(["Tools 6", "未分類 4", "  Loose 4"]);
+    expect(outline(model).slice(8)).toEqual(["Tools 6", "未分類 4", "  Loose 4"]);
     expect(model.groups.at(-1)!.entry.target).toEqual({ type: "uncategorized" });
   });
 
@@ -135,7 +148,7 @@ describe("buildNav", () => {
 
   it("shows zeros until the counts have arrived", () => {
     const model = buildNav({ categories: [category(1, "Tools")], feeds: [feed(10, "Blog", 1)], counts: undefined });
-    expect(outline(model)).toEqual(["未読 0", "すべて 0", "スター 0", "AI生成 0", "購読フィード 0", "最近読んだ記事 0", "注釈 0", "Tools 0", "  AI生成 0", "  Blog 0"]);
+    expect(outline(model)).toEqual(["未読 0", "すべて 0", "スター 0", "AI生成 0", "購読フィード 0", "更新の少ないフィード 0", "最近読んだ記事 0", "注釈 0", "Tools 0", "  AI生成 0", "  Blog 0"]);
   });
 
   it("gives a feed entry the state of its fetches, and a healthy one none", () => {
@@ -169,6 +182,7 @@ describe("buildNav", () => {
       { type: "starred" },
       { type: "generated" },
       { type: "feeds" },
+      { type: "infrequent" },
       { type: "recentlyRead" },
       { type: "annotations" },
     ]);
@@ -189,7 +203,7 @@ describe("hideEmptyEntries", () => {
     unread: 5,
     starred: 1,
     generatedUnread: 0,
-    uncategorizedUnread: 0,
+    uncategorizedUnread: 0, infrequentUnread: 0,
     categories: [
       { categoryId: 1, unread: 5, total: 20, generatedUnread: 0, generatedTotal: 8 },
       { categoryId: 2, unread: 0, total: 5, generatedUnread: 0, generatedTotal: 5 },
@@ -206,7 +220,7 @@ describe("hideEmptyEntries", () => {
   };
   const CATEGORIES = [category(1, "Tools"), category(2, "Cars"), category(3, "Bikes")];
   const FEEDS = [feed(10, "Blog", 1), feed(11, "Releases", 1), feed(20, "Hill", 3), feed(21, "Road", 3), feed(30, "Loose", null)];
-  const VIEWS = ["未読 5", "すべて 0", "スター 0", "AI生成 0", "購読フィード 5", "最近読んだ記事 0", "注釈 0"];
+  const VIEWS = ["未読 5", "すべて 0", "スター 0", "AI生成 0", "購読フィード 5", "更新の少ないフィード 0", "最近読んだ記事 0", "注釈 0"];
   const build = (feeds: Feed[] = FEEDS, withCounts: Counts | undefined = sparse) => buildNav({ categories: CATEGORIES, feeds, counts: withCounts });
   const hide = (model: ReturnType<typeof buildNav>, current: ListTarget | null = null, counted = true) => hideEmptyEntries(model, { current, counted });
 
@@ -216,7 +230,7 @@ describe("hideEmptyEntries", () => {
 
   it("keeps the views even when every one of them counts zero", () => {
     const model = hide(build(FEEDS, { ...sparse, unread: 0, categories: [], feeds: [] }));
-    expect(model.views.map((view) => view.label)).toEqual(["未読", "すべて", "スター", "AI生成", "購読フィード", "最近読んだ記事", "注釈"]);
+    expect(model.views.map((view) => view.label)).toEqual(["未読", "すべて", "スター", "AI生成", "購読フィード", "更新の少ないフィード", "最近読んだ記事", "注釈"]);
     expect(model.groups).toEqual([]);
   });
 
@@ -233,10 +247,10 @@ describe("hideEmptyEntries", () => {
   });
 
   it("keeps the entry that is open, and the category above it", () => {
-    expect(outline(hide(build(), { type: "feed", feedId: 20 })).slice(7)).toEqual(["Tools 5", "  Blog 5", "Bikes 0", "  Hill 0"]);
-    expect(outline(hide(build(), { type: "category", categoryId: 3, generatedOnly: true })).slice(7)).toEqual(["Tools 5", "  Blog 5", "Bikes 0", "  AI生成 0"]);
-    expect(outline(hide(build(), { type: "category", categoryId: 2, generatedOnly: false })).slice(7)).toEqual(["Tools 5", "  Blog 5", "Cars 0"]);
-    expect(outline(hide(build(), { type: "uncategorized" })).slice(7)).toEqual(["Tools 5", "  Blog 5", "未分類 0"]);
+    expect(outline(hide(build(), { type: "feed", feedId: 20 })).slice(8)).toEqual(["Tools 5", "  Blog 5", "Bikes 0", "  Hill 0"]);
+    expect(outline(hide(build(), { type: "category", categoryId: 3, generatedOnly: true })).slice(8)).toEqual(["Tools 5", "  Blog 5", "Bikes 0", "  AI生成 0"]);
+    expect(outline(hide(build(), { type: "category", categoryId: 2, generatedOnly: false })).slice(8)).toEqual(["Tools 5", "  Blog 5", "Cars 0"]);
+    expect(outline(hide(build(), { type: "uncategorized" })).slice(8)).toEqual(["Tools 5", "  Blog 5", "未分類 0"]);
   });
 
   it("hides nothing until the counts have arrived", () => {
@@ -463,9 +477,9 @@ describe("the format of a list", () => {
   it("is kept under a key the server reads for every entry of the list but the recently read articles", () => {
     const model = buildNav({ categories: [category(1, "Tools")], feeds: [feed(12, "A", 1), feed(13, "B", null)], counts });
     const keys = [...model.views, ...model.groups.flatMap((group) => [group.entry, ...group.children])].map((entry) => listKey(entry.target));
-    expect(keys).toEqual(["unread", "all", "starred", "generated", "feeds", "recently-read", "annotations", "category-1", "category-1-generated", "feed-12", "uncategorized", "feed-13"]);
+    expect(keys).toEqual(["unread", "all", "starred", "generated", "feeds", "infrequent", "recently-read", "annotations", "category-1", "category-1-generated", "feed-12", "uncategorized", "feed-13"]);
     for (const key of keys) {
-      if (key === "recently-read" || key === "annotations") expect(parseListViewKey(key)).toBeNull();
+      if (key === "infrequent" || key === "recently-read" || key === "annotations") expect(parseListViewKey(key)).toBeNull();
       else expect(parseListViewKey(key), key).not.toBeNull();
     }
   });

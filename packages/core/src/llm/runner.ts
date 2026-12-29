@@ -67,6 +67,8 @@ const DIGESTS_PER_DAY = 4;
 const TOPIC_TRIALS_PER_DAY = 30;
 /** Calls that propose a rewrite of a topic a day, unless the configuration says otherwise. */
 const TOPIC_REWRITES_PER_DAY = 20;
+/** Answers to questions about articles a day, when the options name no number. */
+const ARTICLE_QUESTIONS_PER_DAY = 30;
 
 /** The tasks with an allowance of their own: their calls are not counted towards `llmCallsPerDay`. */
 const OWN_ALLOWANCE = "task NOT IN ('summarize', 'digest')";
@@ -88,6 +90,8 @@ export interface TaskLimits {
   topicTrialsPerDay: number;
   /** Calls that propose a rewrite of a topic, a second attempt included. They count towards `llmCallsPerDay` as well. */
   topicRewritesPerDay: number;
+  /** Calls that answer a question about an article, a second attempt included. They count towards `llmCallsPerDay` as well. */
+  articleQuestionsPerDay: number;
 }
 
 /** The money the providers that cost money may use, and when its period starts again. */
@@ -105,12 +109,13 @@ export interface TaskRunnerOptions {
   clock: Clock;
   providers: Map<string, Provider>;
   assignment: Record<TaskName, string>;
-  limits: Omit<TaskLimits, "summariesPerDay" | "selectorProposalsPerDay" | "digestsPerDay" | "topicTrialsPerDay" | "topicRewritesPerDay"> & {
+  limits: Omit<TaskLimits, "summariesPerDay" | "selectorProposalsPerDay" | "digestsPerDay" | "topicTrialsPerDay" | "topicRewritesPerDay" | "articleQuestionsPerDay"> & {
     summariesPerDay?: number;
     selectorProposalsPerDay?: number;
     digestsPerDay?: number;
     topicTrialsPerDay?: number;
     topicRewritesPerDay?: number;
+    articleQuestionsPerDay?: number;
   };
   timeouts: { defaultMs: number; searchMs: number };
   timeZone: () => string;
@@ -131,6 +136,7 @@ export class TaskRunner {
       digestsPerDay: DIGESTS_PER_DAY,
       topicTrialsPerDay: TOPIC_TRIALS_PER_DAY,
       topicRewritesPerDay: TOPIC_REWRITES_PER_DAY,
+      articleQuestionsPerDay: ARTICLE_QUESTIONS_PER_DAY,
       ...this.#options.limits,
     };
   }
@@ -303,6 +309,24 @@ export class TaskRunner {
     return null;
   }
 
+  /** Calls that answered a question about an article since the start of the current day, a second attempt included. */
+  articleQuestionsToday(): number {
+    return this.#countToday("task = 'answerQuestion'");
+  }
+
+  /**
+   * Why a question about an article cannot be answered now: the day used its allowance of questions, or its
+   * allowance of calls, or the provider of the task costs money and the budget period used up its budget. Null
+   * when it can.
+   */
+  questionBlocked(): "limit" | "day" | "budget" | null {
+    const limits = this.limits;
+    if (this.articleQuestionsToday() >= limits.articleQuestionsPerDay) return "limit";
+    if (this.callsToday() >= limits.llmCallsPerDay) return "day";
+    if (this.providerFor("answerQuestion").pricing && this.spentThisPeriod() >= this.budget.monthlyBudgetUsd) return "budget";
+    return null;
+  }
+
   #countToday(condition: string): number {
     const { db, clock, timeZone } = this.#options;
     const since = startOfLocalDay(clock(), timeZone()).toISOString();
@@ -349,6 +373,7 @@ export class TaskRunner {
       if (task === "proposeSelectors" && this.selectorProposalsToday() >= this.limits.selectorProposalsPerDay) throw new LlmLimitError("day");
       if (budget.purpose === "trial" && this.topicTrialsToday() >= this.limits.topicTrialsPerDay) throw new LlmLimitError("day");
       if (task === "proposeTopicRewrite" && this.topicRewritesToday() >= this.limits.topicRewritesPerDay) throw new LlmLimitError("day");
+      if (task === "answerQuestion" && this.articleQuestionsToday() >= this.limits.articleQuestionsPerDay) throw new LlmLimitError("day");
       if (budget.calls >= this.#options.limits.llmCallsPerRun) throw new LlmLimitError("run");
       if (this.callsToday() >= this.#options.limits.llmCallsPerDay) throw new LlmLimitError("day");
     }

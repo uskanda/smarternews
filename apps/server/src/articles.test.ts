@@ -486,6 +486,7 @@ describe("ended events in lists without a kind", () => {
       starred: 1,
       generatedUnread: 2,
       uncategorizedUnread: 0,
+      infrequentUnread: 0,
       categories: [
         { categoryId: news.id, unread: 1, total: 2, generatedUnread: 1, generatedTotal: 2 },
         { categoryId: events.id, unread: 1, total: 2, generatedUnread: 1, generatedTotal: 2 },
@@ -516,6 +517,7 @@ describe("counts", () => {
       starred: 1,
       generatedUnread: 3,
       uncategorizedUnread: 0,
+      infrequentUnread: 0,
       categories: [
         { categoryId: a.id, unread: 2, total: 3, generatedUnread: 2, generatedTotal: 3 },
         { categoryId: b.id, unread: 1, total: 1, generatedUnread: 1, generatedTotal: 1 },

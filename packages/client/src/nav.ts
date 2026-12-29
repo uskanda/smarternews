@@ -20,6 +20,8 @@ export type ListTarget =
   | { type: "unread" | "all" | "starred" | "generated" | "uncategorized" }
   /** The feed articles of every subscribed feed, in a category or in none. One feed is `feed`. */
   | { type: "feeds" }
+  /** The feed articles of the feeds that deliver little, so that they are not lost among the others. */
+  | { type: "infrequent" }
   /** The articles read in the last seven days, last read first. */
   | { type: "recentlyRead" }
   /** The reader's highlights and notes on every article, the last made first. The web app has it; the Android app does not. */
@@ -64,6 +66,7 @@ export interface NavModel {
 
 export const GENERATED_LABEL = "AI生成";
 export const FEEDS_LABEL = "購読フィード";
+export const INFREQUENT_LABEL = "更新の少ないフィード";
 export const UNCATEGORIZED_LABEL = "未分類";
 export const RECENTLY_READ_LABEL = "最近読んだ記事";
 export const ANNOTATIONS_LABEL = "注釈";
@@ -118,6 +121,8 @@ export function buildNav(input: { categories: Category[]; feeds: Feed[]; counts:
       { target: { type: "generated" }, label: GENERATED_LABEL, unread: counts?.generatedUnread ?? 0 },
       // An article is generated or a feed article, so what is unread and not generated came from a feed.
       { target: { type: "feeds" }, label: FEEDS_LABEL, unread: counts ? Math.max(0, counts.unread - counts.generatedUnread) : 0 },
+      // Only while a feed is subscribed: without one the list could hold nothing.
+      ...(feeds.length > 0 ? [{ target: { type: "infrequent" as const }, label: INFREQUENT_LABEL, unread: counts?.infrequentUnread ?? 0 }] : []),
       { target: { type: "recentlyRead" }, label: RECENTLY_READ_LABEL, unread: 0 },
       { target: { type: "annotations" }, label: ANNOTATIONS_LABEL, unread: 0 },
     ],
@@ -175,7 +180,7 @@ export function listKey(target: ListTarget): string {
 }
 
 export function parseListKey(key: string): ListTarget | null {
-  if (key === "unread" || key === "all" || key === "starred" || key === "generated" || key === "feeds" || key === "uncategorized") return { type: key };
+  if (key === "unread" || key === "all" || key === "starred" || key === "generated" || key === "feeds" || key === "infrequent" || key === "uncategorized") return { type: key };
   if (key === "recently-read") return { type: "recentlyRead" };
   if (key === "annotations") return { type: "annotations" };
   const category = /^category-(\d{1,15})(-generated)?$/.exec(key);
@@ -206,6 +211,8 @@ function filterOf(target: ListTarget): ArticleListQuery {
       return { origin: "generated" };
     case "feeds":
       return { origin: "feed" };
+    case "infrequent":
+      return { infrequent: "true" };
     case "uncategorized":
       return { uncategorized: "true" };
     case "category":
@@ -230,6 +237,8 @@ export function targetScope(target: ListTarget): Omit<MarkRead, "before" | "minI
       return { origin: "generated" };
     case "feeds":
       return { origin: "feed" };
+    case "infrequent":
+      return { infrequent: true };
     case "uncategorized":
       return { uncategorized: true };
     case "category":
@@ -252,7 +261,8 @@ function isEventCategory(target: ListTarget, categories: Category[] | undefined)
  * no target and no menu either.
  */
 export function hasSortMenu(target: ListTarget, categories: Category[] | undefined): boolean {
-  return target.type !== "recentlyRead" && target.type !== "annotations" && target.type !== "savedSearch" && !isEventCategory(target, categories);
+  // The list of the feeds that deliver little keeps no list view: it is newest first in the standard format.
+  return target.type !== "infrequent" && target.type !== "recentlyRead" && target.type !== "annotations" && target.type !== "savedSearch" && !isEventCategory(target, categories);
 }
 
 /** The labels of the orders, as the menu of the order names them. */
@@ -341,5 +351,5 @@ export function hasListControls(target: ListTarget): boolean {
  * is offered only where generated articles can be listed: not in the lists that hold feed articles alone.
  */
 export function hasImportanceFilter(target: ListTarget): boolean {
-  return hasListControls(target) && target.type !== "feed" && target.type !== "feeds" && target.type !== "uncategorized";
+  return hasListControls(target) && target.type !== "feed" && target.type !== "feeds" && target.type !== "infrequent" && target.type !== "uncategorized";
 }

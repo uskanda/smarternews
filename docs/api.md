@@ -258,6 +258,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" "$API/api/v1/topics/7/versions
 | `POST /api/v1/articles/:id/open` | Record that the article's body was shown to a reader. Returns `openedAt` |
 | `POST /api/v1/articles/:id/summary` | Ask for the summary of a feed article that is open. It then goes ahead of the others and keeps waiting after it is read. Returns `status`: `queued`, `limit` (the day has no summaries left) or `none` (this article gets no summary) |
 | `POST /api/v1/articles/:id/translation` | The translation of a feed article's content, made and stored when there is none yet |
+| `POST /api/v1/articles/:id/questions` | Ask the model one question about the article, without saving anything. See [Questions about an article](#questions-about-an-article) |
 | `POST /api/v1/articles/:id/full-content` | Fetch the full content of a feed article from its page, and answer when that is done |
 | `GET /api/v1/translation` | How much the translation API was used this month |
 | `GET /api/v1/annotations` | The reader's highlights and notes on every article, the last made first: see [Annotations](#annotations) |
@@ -271,13 +272,14 @@ Query parameters of the list:
 | `origin` | `generated` for articles the model wrote, `feed` for articles of subscribed feeds |
 | `feed` | Feed id; only the articles of that subscribed feed |
 | `uncategorized` | `true` for the articles of feeds that belong to no category |
+| `infrequent` | `true` for the feed articles of the feeds that deliver little: those with at most 5 articles stored within the last 30 days, the count a feed answers as `recentArticleCount` |
 | `kind` | `news` or `event` |
 | `unread` | `true` or `false` |
 | `starred` | `true` or `false` |
 | `starredStory` | `true` for the starred articles and the articles that follow a starred one up (`followsStarred`) |
 | `minImportance` | 1 to 5; only articles at or above this importance. Feed articles have no importance, so this leaves them out |
 | `includeEnded` | `true` to include events that have ended |
-| `recentlyRead` | `true` for the articles read in the last seven days, last read first. Cannot be combined with `category`, `origin`, `feed`, `uncategorized`, `kind`, `unread`, `starred`, `starredStory`, `minImportance` or `order` |
+| `recentlyRead` | `true` for the articles read in the last seven days, last read first. Cannot be combined with `category`, `origin`, `feed`, `uncategorized`, `infrequent`, `kind`, `unread`, `starred`, `starredStory`, `minImportance` or `order` |
 | `order` | `newest` (the default), `oldest` or `relevance`, see below; or `starred`: by `starredAt`, last starred first, allowed with `starred=true` only. Not allowed with `kind=event` or `recentlyRead=true`, whose order is fixed, not even as `newest` |
 | `limit` | 1 to 200, default 50 |
 | `cursor` | The `nextCursor` of the previous page |
@@ -301,7 +303,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
   -d '{"categoryId":1,"before":"2026-03-01T12:00:00.000Z"}' "$API/api/v1/articles/mark-read"
 ```
 
-`mark-read` marks the unread articles that were last updated before `before`. Pass the `asOf` of the first page of the list: articles that arrived after the list was read stay unread, and the articles of pages not loaded yet are marked too, whatever the order of the list. `categoryId`, `origin`, `feedId`, `uncategorized` (`true`) and `minImportance` narrow it; omit them all to cover everything. Events that have ended stay unread, as no list and no unread count shows them. The response lists the articles it changed as `ids`, including the duplicates marked read with the articles kept for them, and `mark-unread` takes such a list to undo the change:
+`mark-read` marks the unread articles that were last updated before `before`. Pass the `asOf` of the first page of the list: articles that arrived after the list was read stay unread, and the articles of pages not loaded yet are marked too, whatever the order of the list. `categoryId`, `origin`, `feedId`, `uncategorized` (`true`), `infrequent` (`true`) and `minImportance` narrow it; omit them all to cover everything. Events that have ended stay unread, as no list and no unread count shows them. The response lists the articles it changed as `ids`, including the duplicates marked read with the articles kept for them, and `mark-unread` takes such a list to undo the change:
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -325,6 +327,7 @@ curl -s -H "Authorization: Bearer $TOKEN" "$API/api/v1/counts"
 | `unread`, `starred` | Totals over everything |
 | `generatedUnread` | Unread generated articles |
 | `uncategorizedUnread` | Unread articles of feeds without a category |
+| `infrequentUnread` | Unread feed articles of the feeds that deliver little, as `infrequent=true` lists them |
 | `categories` | Per category: `categoryId`, `unread`, `total`, `generatedUnread`, and `generatedTotal` (its generated articles, read or not) |
 | `savedSearches` | Per [saved search](#saved-searches): `id` and `unread`, the number of results it has with `unread=true`. Unlike the other counts, ended events are included, as in a search |
 | `feeds` | Per subscribed feed: `feedId` and `unread` |
@@ -384,6 +387,14 @@ The detail adds these:
 | `attachments` | The files the feed attached to a feed article (RSS enclosures, Media RSS contents and thumbnails), in the order the feed listed them: `url` (the original address), `kind` (`image`, `audio`, `video` or `other`), `mimeType`, `size` in bytes, `title`, `thumbnailOf` (for a thumbnail, the article's page; otherwise `null`) and `imageUrl` (for an image, its address on the image relay; otherwise `null`). They are not part of `body`. Empty for a generated article and for a feed article without attachments. The list does not have this field |
 | `missed` | True when the reader marked the generated article as a [miss](#misses). Always `false` for a feed article. The list does not have this field |
 | `followUpsStopped` | True when the reader [stopped the follow-ups](#stopped-follow-ups) of the generated article. Always `false` for a feed article. The list does not have this field |
+
+### Questions about an article
+
+`POST /api/v1/articles/:id/questions` takes `{"question": "..."}`: 1 to 500 characters after the white space around it is cut. It asks the `answerQuestion` task once with the question, the title and address of the article, and its text (the full content when the server has it, the stored content otherwise; the first 20,000 characters). The answer waits for the model, up to `llm.timeoutMs`. Nothing is stored: not the question, not the answer, and the article is not marked read or opened.
+
+The answer is 200 with `status`, `answer`, `answerable` and `truncated`. `status` is `answered` with `answer`, the model's words in the output language, written from the article alone. `answerable` is `false` when the article does not say what was asked; `answer` then says so. `truncated` is `true` when the article was longer than what the model was given. Without a call of the model, `answer` is `null` and `status` says why: `limit` for `limits.articleQuestionsPerDay`, `day` for `limits.llmCallsPerDay`, `budget` for the monthly budget. A question that is empty or too long answers 400. When the task fails or runs out of time, the answer is 503. An article that does not exist answers 404.
+
+The answer is text a model wrote from text of another site. Show it as plain text and never as markup.
 
 ### Misses
 
@@ -832,7 +843,7 @@ Status 400 answers a wrong regular expression, a keep filter over everything, an
 
 ## Rules
 
-Rules act on a feed article once, when it is first stored. They take the conditions and scope of [filters](#filters) and do one or more of four things: `star` stars the article, `read` marks it read, `notify` makes it one the Android app notifies, and `summarize` asks for its automatic summary. An article that meets several enabled rules gets the actions of them all. An article marked read is not notified.
+Rules act on a feed article once, when it is first stored. They take the conditions and scope of [filters](#filters) and do one or more of five things: `star` stars the article, `read` marks it read, `notify` makes it one the Android app notifies, `summarize` asks for its automatic summary, and `webhook` sends it to the [webhook](#webhook) of the server's configuration. An article that meets several enabled rules gets the actions of them all. An article marked read is not notified.
 
 A rule never applies to what is stored already: not when it is added, changed or switched on, and not when a feed rewrites an item it delivered before. It leaves alone an article that a filter hides when it is stored, a hidden [duplicate](#duplicates-across-feeds), and generated articles. No model is called to match a rule.
 
@@ -859,7 +870,7 @@ Rule fields:
 |---|---|
 | `scope` | As a filter's: `{"type":"all"}`, `{"type":"category","categoryId":1}` or `{"type":"feed","feedId":2}` |
 | `conditions` | As a filter's: 1 to 10 conditions; an article must meet all of them |
-| `actions` | One or more of `star`, `read`, `notify` and `summarize`, each once. Answered in that order |
+| `actions` | One or more of `star`, `read`, `notify`, `summarize` and `webhook`, each once. Answered in that order |
 | `enabled` | `false` keeps the rule without applying it. `true` by default |
 
 Status 400 answers a rule without an action, a wrong regular expression, and a scope that names a missing category or feed. A rule with the same scope, conditions and actions as a registered one gets status 409. Deleting a category or a feed deletes the rules of that scope.
@@ -867,6 +878,60 @@ Status 400 answers a rule without an action, a wrong regular expression, and a s
 `POST /api/v1/rules/preview` takes `scope` and `conditions` and answers with a count such as `{"matchCount":3}`: the stored feed articles of the scope that meet the conditions, without those a filter hides and hidden duplicates. Nothing is stored and no article changes.
 
 `GET /api/v1/rule-notifications` answers `items`, newest first by `notifiedAt`, the time a rule made the article one to notify. Each item has `notifiedAt`, `feedTitle` and `article`, which has the fields of an article in the list. Only unread articles that no filter hides are listed. `after` takes a time and keeps the articles made ones to notify after it; `limit` takes 1 to 200 and is 50 by default.
+
+### Webhook
+
+A rule with the action `webhook` sends each article it meets to one address, by `POST`, as JSON. The address is `webhook.url` in `config.yaml` on the server and nowhere else: no request of this API sets or changes it, so the API token alone never decides where the server sends requests. Without `webhook.url` nothing is sent, and what rules ask for is recorded as failed with `not configured`.
+
+```yaml
+webhook:
+  url: https://hooks.example.org/smarternews
+  secretEnv: SMARTERNEWS_WEBHOOK_SECRET   # optional: the name of the environment variable that holds the secret
+  timeoutMs: 10000                        # optional, 10 seconds by default
+```
+
+The request:
+
+```json
+{
+  "event": "rule.matched",
+  "sentAt": "2026-03-01T12:00:05.000Z",
+  "article": {
+    "id": 42,
+    "title": "Outage in region A",
+    "url": "https://status.example.org/42",
+    "author": null,
+    "publishedAt": "2026-03-01T11:58:00.000Z",
+    "excerpt": "The first 500 characters of the delivered text, without markup.",
+    "feed": { "id": 2, "title": "Status", "url": "https://status.example.org/feed.xml" },
+    "categoryId": null
+  }
+}
+```
+
+| Header | Content |
+|---|---|
+| `Content-Type` | `application/json; charset=utf-8` |
+| `X-Smarternews-Event` | `rule.matched` |
+| `X-Smarternews-Delivery` | The id of the article. An article is delivered at most once, so a receiver that sees an id twice got a second attempt of a request it already answered |
+| `X-Smarternews-Signature` | With `secretEnv` only: `sha256=` and the HMAC-SHA256 of the body under the secret, in hex. Compare it in constant time before trusting the body |
+
+The server starts only when the variable `secretEnv` names is set: requests meant to be signed are never sent unsigned. The address takes `http` and `https`, and no user name or password. Unlike the crawler, the webhook may reach a private address, because the operator of the server wrote the address. A redirect is not followed. The answer's content is never read or stored.
+
+An article is sent after it is stored, within about 30 seconds, and storing never waits for the receiver. An answer with a status from 200 to 299 is a delivery. Anything else is tried again 1, 5 and 30 minutes after the attempt before it, and given up after 4 attempts. A request that waited for more than a day is not sent. What became of a request is kept for 7 days.
+
+`GET /api/v1/webhook` answers how the webhook stands. It names the host of the address, never the whole address or the secret:
+
+| Field | Content |
+|---|---|
+| `configured` | `false` without `webhook.url` |
+| `host` | The host of the address, or `null` |
+| `signed` | Whether the requests are signed |
+| `waiting` | Requests still to be sent or tried again |
+| `failed` | Requests given up |
+| `recent` | The latest 20 requests, newest first: `articleId`, `title`, `requestedAt`, `attempts`, `state` (`waiting`, `delivered` or `failed`), `deliveredAt` and `lastError` |
+
+`lastError` is one of `HTTP status 503` (with the status the receiver answered), `redirect (HTTP status 302) not followed`, `timed out`, `could not connect`, `too old to send` and `not configured`.
 
 ## List views
 

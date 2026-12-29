@@ -11,7 +11,9 @@ export const MARK_OLDER_PERIODS = [
 ] as const;
 export type MarkOlderPeriod = (typeof MARK_OLDER_PERIODS)[number];
 
-const NAME = "期間を選んで既読にする";
+const NAME = "範囲を選んで既読にする";
+/** The entry that marks read the rows above the article chosen. */
+export const ABOVE_LABEL = "選んだ記事より上の記事";
 
 // Looks like the menu of an entry in the left pane (DESIGN.md), as the menu of the order does. It opens to the
 // left, from the right edge of the button: the button is at the right edge of the list's header.
@@ -24,7 +26,16 @@ const MENU_ITEM =
  * periods. The keyboard opens it with Enter, Space or the down arrow on the button, moves with the arrows,
  * chooses with Enter or Space, and leaves with Escape.
  */
-export function MarkOlderMenu({ onChoose, disabled = false }: { onChoose: (period: MarkOlderPeriod) => void; disabled?: boolean }) {
+export function MarkOlderMenu({
+  onChoose,
+  onChooseAbove,
+  disabled = false,
+}: {
+  onChoose: (period: MarkOlderPeriod) => void;
+  /** Marks read the rows above the article chosen. Left out while no row is chosen: the entry is not shown then. */
+  onChooseAbove?: (() => void) | undefined;
+  disabled?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -95,6 +106,23 @@ export function MarkOlderMenu({ onChoose, disabled = false }: { onChoose: (perio
               {period.label}より古い記事
             </button>
           ))}
+          {onChooseAbove ? (
+            <>
+              <div role="separator" className="my-xs border-t border-outline" />
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                className={MENU_ITEM}
+                onClick={() => {
+                  close();
+                  onChooseAbove();
+                }}
+              >
+                {ABOVE_LABEL}
+              </button>
+            </>
+          ) : null}
         </div>
       ) : null}
     </span>
