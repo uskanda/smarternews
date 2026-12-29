@@ -79,7 +79,7 @@ providers:
     expect(config.listen).toBe("0.0.0.0:9000");
     expect(config.limits).toEqual({
       llmCallsPerRun: 40,
-      llmCallsPerDay: 380,
+      llmCallsPerDay: 500,
       summariesPerDay: 100,
       selectorProposalsPerDay: 50,
       digestsPerDay: 4,
@@ -238,8 +238,9 @@ describe("the task that proposes selectors and its limit", () => {
     expect(resolveAssignment(config).proposeSelectors).toBe("local");
   });
 
-  it("allows 50 proposals and 380 calls a day unless the file says otherwise, and 0 proposals", () => {
-    expect(parseConfig(null).limits).toMatchObject({ selectorProposalsPerDay: 50, llmCallsPerDay: 380 });
+  it("allows 50 proposals and 500 calls a day unless the file says otherwise, and 0 proposals", () => {
+    expect(parseConfig(null).limits).toMatchObject({ selectorProposalsPerDay: 50, llmCallsPerDay: 500 });
+    expect(parseConfig("limits:\n  llmCallsPerDay: 300\n").limits.llmCallsPerDay).toBe(300);
     expect(parseConfig("limits:\n  selectorProposalsPerDay: 0\n").limits.selectorProposalsPerDay).toBe(0);
     expect(() => parseConfig("limits:\n  selectorProposalsPerDay: -1\n")).toThrow(/limits\.selectorProposalsPerDay/);
   });

@@ -87,7 +87,7 @@ const configSchema = z.strictObject({
        * Every call but the summaries and digests: the calls of runs, the proposals of selectors, topic trials and
        * the proposals of topic rewrites.
        */
-      llmCallsPerDay: z.number().int().min(1).default(380),
+      llmCallsPerDay: z.number().int().min(1).default(500),
       /** Summaries of feed articles, counted apart from the calls of runs. */
       summariesPerDay: z.number().int().min(1).default(100),
       /** Proposals of selectors for web feeds, counted in `llmCallsPerDay` as well. 0 leaves them to the program. */
