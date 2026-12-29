@@ -435,7 +435,7 @@ describe("dragging an entry", () => {
     const { path } = await ready({ server, route: "/all" });
     layOut();
     const views = () => within(nav().querySelector("ul")!).getAllByRole("link").map((entry) => entry.textContent!.replace(/、(未読|スター)\d+件\d+$/, ""));
-    const ORDER = ["未読", "すべて", "スター", "AI生成", "購読フィード", "最近読んだ記事", "注釈", "ダイジェスト"];
+    const ORDER = ["未読", "すべて", "スター", "AI生成", "購読フィード", "更新の少ないフィード", "最近読んだ記事", "注釈", "ダイジェスト"];
 
     const recent = within(nav()).getByRole("link", { name: "最近読んだ記事" });
     fireEvent.pointerDown(recent, mouse(40));

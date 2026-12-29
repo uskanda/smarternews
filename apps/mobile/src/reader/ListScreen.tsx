@@ -1,5 +1,6 @@
 import { buildNav, groupEvents, listKey, nextTarget, parseListKey, SORT_LABELS } from "@smarternews/client";
 import type { ArticleSummary } from "@smarternews/core/api";
+import { FEED_STATS_DAYS, INFREQUENT_FEED_MAX } from "@smarternews/core/api";
 import { DrawerActions } from "@react-navigation/native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -29,6 +30,7 @@ function emptyText(view: ListView, hasSources: boolean, isEvents: boolean): stri
   if (isEvents) return "これから開催されるイベントはありません。";
   if (view === "unread") return "未読の記事はありません。";
   if (view === "recentlyRead") return "直近7日に読んだ記事はありません。";
+  if (view === "infrequent") return `ここに出す未読の記事はありません。直近${FEED_STATS_DAYS}日に保存した記事が${INFREQUENT_FEED_MAX}件以下の購読フィードの記事が、ここに並びます。`;
   if (view === "starred") return "スターを付けた記事はありません。";
   if (view === "all") return "記事はまだありません。カテゴリを実行すると、ここに並びます。";
   return "ここに出す記事はありません。既読も表示すると、読んだ記事を確かめられます。";

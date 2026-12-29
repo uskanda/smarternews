@@ -49,6 +49,7 @@ describe("the drawer with subscribed feeds", () => {
       "スター",
       "AI生成、未読2件",
       "購読フィード、未読4件",
+      "更新の少ないフィード、未読4件",
       "最近読んだ記事",
       "ダイジェスト",
       "Tools、未読4件",

@@ -23,7 +23,7 @@ import type {
   Registration,
   SeenArticle,
 } from "../api.ts";
-import { listSortSchema } from "../api.ts";
+import { FEED_STATS_DAYS, INFREQUENT_FEED_MAX, listSortSchema } from "../api.ts";
 import { DomainError, notFound } from "../errors.ts";
 import { renderMarkdown } from "../markdown.ts";
 import { searchBody } from "../search/plain.ts";
@@ -866,8 +866,20 @@ function refuseOrder(query: ArticleListQuery, list: string): void {
 /** How far back the list of recently read articles goes: seven days of 24 hours, counted from now. */
 export const RECENTLY_READ_MS = 7 * 24 * 60 * 60 * 1000;
 
+/**
+ * True for a feed article of a feed that delivers little: one with at most `INFREQUENT_FEED_MAX` articles stored
+ * since the start of the stats period, which is the one parameter. The same count as `recentArticleCount` of a feed.
+ */
+const ofInfrequentFeed = (alias: string) =>
+  `${alias}.origin = 'feed' AND ${alias}.feed_id IN (SELECT f.id FROM feeds f WHERE (SELECT count(*) FROM articles r WHERE r.origin = 'feed' AND r.feed_id = f.id AND r.created_at >= ?) <= ${INFREQUENT_FEED_MAX})`;
+
+/** The start of the period the articles of a feed are counted over, for `ofInfrequentFeed`. */
+function feedStatsSince(now: string): string {
+  return new Date(new Date(now).getTime() - FEED_STATS_DAYS * 24 * 60 * 60 * 1000).toISOString();
+}
+
 /** What narrows the article list, none of which the list of recently read articles is combined with. */
-const NARROWING = ["category", "uncategorized", "origin", "feed", "kind", "unread", "starred", "starredStory", "minImportance"] as const;
+const NARROWING = ["category", "uncategorized", "infrequent", "origin", "feed", "kind", "unread", "starred", "starredStory", "minImportance"] as const;
 
 /**
  * A page of the articles read in the last seven days, last read first, ended events included. What filters
@@ -946,6 +958,10 @@ export function listArticles(db: Database, query: ArticleListQuery, now: string)
     params.push(query.category);
   }
   if (query.uncategorized === "true") where.push("a.origin = 'feed' AND a.category_id IS NULL");
+  if (query.infrequent === "true") {
+    where.push(ofInfrequentFeed("a"));
+    params.push(feedStatsSince(now));
+  }
   if (query.origin !== undefined) {
     where.push("a.origin = ?");
     params.push(query.origin);
@@ -1211,7 +1227,7 @@ export function setArticleFlags(db: Database, id: number, patch: ArticleUpdate, 
  */
 export function markArticlesRead(
   db: Database,
-  filter: { categoryId?: number; uncategorized?: boolean; origin?: Origin; feedId?: number; minImportance?: number; before: string },
+  filter: { categoryId?: number; uncategorized?: boolean; infrequent?: boolean; origin?: Origin; feedId?: number; minImportance?: number; before: string },
   now: string,
 ): number[] {
   // What filters hide is in no list, so it is not marked either: it comes back unread when the filter goes. An
@@ -1223,6 +1239,10 @@ export function markArticlesRead(
     params.push(filter.categoryId);
   }
   if (filter.uncategorized) where.push("origin = 'feed' AND category_id IS NULL");
+  if (filter.infrequent) {
+    where.push(ofInfrequentFeed("articles"));
+    params.push(feedStatsSince(now));
+  }
   if (filter.origin !== undefined) {
     where.push("origin = ?");
     params.push(filter.origin);
@@ -1332,7 +1352,16 @@ export function getCounts(db: Database, now: string): Counts {
       .all()
       .map((row): [number, Counts["feeds"][number]] => [num(row.id), { feedId: num(row.id), unread: 0 }]),
   );
-  const counts: Counts = { unread: 0, starred: 0, generatedUnread: 0, uncategorizedUnread: 0, categories: [], feeds: [], savedSearches: [] };
+  const infrequent = new Set(
+    db
+      .prepare(
+        `SELECT f.id FROM feeds f
+          WHERE (SELECT count(*) FROM articles r WHERE r.origin = 'feed' AND r.feed_id = f.id AND r.created_at >= ?) <= ${INFREQUENT_FEED_MAX}`,
+      )
+      .all(feedStatsSince(now))
+      .map((row) => num(row.id)),
+  );
+  const counts: Counts = { unread: 0, starred: 0, generatedUnread: 0, uncategorizedUnread: 0, infrequentUnread: 0, categories: [], feeds: [], savedSearches: [] };
   for (const row of groups) {
     // A hidden duplicate counts for its own feed and among the starred only. Generated articles have none.
     const unread = num(row.unread) - num(row.unread_duplicates);
@@ -1353,6 +1382,8 @@ export function getCounts(db: Database, now: string): Counts {
     }
     const feed = row.feed_id === null ? undefined : feeds.get(num(row.feed_id));
     if (feed) feed.unread += num(row.unread);
+    // As the list shows them: without the hidden duplicates.
+    if (feed && !generated && infrequent.has(feed.feedId)) counts.infrequentUnread += unread;
   }
   counts.categories = [...categories.values()];
   counts.feeds = [...feeds.values()];

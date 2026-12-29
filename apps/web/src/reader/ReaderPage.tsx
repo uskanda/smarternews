@@ -1,4 +1,4 @@
-import { MAX_MARK_SEEN } from "@smarternews/core/api";
+import { FEED_STATS_DAYS, INFREQUENT_FEED_MAX, MAX_MARK_SEEN } from "@smarternews/core/api";
 import type { Article, ArticleListQuery, ArticleSummary, Category, DigestTargetRequest, Feed, ListFormat, ListSort } from "@smarternews/core/api";
 import { useQueryClient, type InfiniteData, type Query } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -57,6 +57,7 @@ import {
   sortOptionsOf,
   targetFilter,
   targetScope,
+  INFREQUENT_LABEL,
   UNCATEGORIZED_LABEL,
   type ListTarget,
 } from "@smarternews/client";
@@ -92,6 +93,8 @@ export type View =
   | "generated"
   /** The feed articles of every subscribed feed. One feed is `feed`. */
   | "feeds"
+  /** The feed articles of the feeds that deliver little. */
+  | "infrequent"
   | "uncategorized"
   | "recentlyRead"
   /** The reader's annotations: a list of annotations, not of articles. */
@@ -112,6 +115,7 @@ const TITLES: Record<Exclude<View, "category" | "category-generated" | "feed" | 
   starred: "スター",
   generated: GENERATED_LABEL,
   feeds: FEEDS_LABEL,
+  infrequent: INFREQUENT_LABEL,
   uncategorized: UNCATEGORIZED_LABEL,
   recentlyRead: RECENTLY_READ_LABEL,
   annotations: ANNOTATIONS_LABEL,
@@ -177,6 +181,16 @@ function EmptyList({
         <Link to="/unread" className={link}>
           「未読」を開く
         </Link>
+      </div>
+    );
+  }
+  if (view === "infrequent") {
+    return (
+      <div className="flex flex-col items-start gap-sm p-lg type-body-md">
+        <p>
+          {includeRead ? "ここに出す記事はありません。" : "ここに出す未読の記事はありません。"}
+          直近{FEED_STATS_DAYS}日に保存した記事が{INFREQUENT_FEED_MAX}件以下の購読フィードの記事が、ここに並びます。
+        </p>
       </div>
     );
   }

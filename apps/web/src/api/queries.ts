@@ -17,6 +17,7 @@ import type {
   ListViews,
   ListViewUpdate,
 } from "@smarternews/core/api";
+import { isInfrequentFeed } from "@smarternews/core/api";
 import {
   hashKey,
   partialMatchKey,
@@ -472,6 +473,9 @@ function moveCounts(client: QueryClient, { article, unread, starred }: CountsDel
   if (unread === 0 && starred === 0) return;
   const by = (count: number, delta: number) => Math.max(0, count + sign * delta);
   const generated = article.origin === "generated";
+  // Going by the feeds as last fetched: whether the article's feed is one that delivers little.
+  const feed = generated ? undefined : client.getQueryData<Feed[]>(["feeds"])?.find((entry) => entry.id === article.feedId);
+  const infrequent = feed !== undefined && isInfrequentFeed(feed);
   client.setQueryData<Counts>(["counts"], (counts) =>
     counts
       ? {
@@ -480,6 +484,7 @@ function moveCounts(client: QueryClient, { article, unread, starred }: CountsDel
           starred: by(counts.starred, starred),
           generatedUnread: generated ? by(counts.generatedUnread, unread) : counts.generatedUnread,
           uncategorizedUnread: !generated && article.categoryId === null ? by(counts.uncategorizedUnread, unread) : counts.uncategorizedUnread,
+          infrequentUnread: infrequent ? by(counts.infrequentUnread, unread) : counts.infrequentUnread,
           categories: counts.categories.map((entry) =>
             entry.categoryId === article.categoryId
               ? { ...entry, unread: by(entry.unread, unread), generatedUnread: generated ? by(entry.generatedUnread, unread) : entry.generatedUnread }

@@ -289,7 +289,8 @@ describe("stepTarget", () => {
     expect(stepTarget(model(), views("unread"), 1, open)).toEqual(views("all"));
     expect(stepTarget(model(), views("starred"), -1, open)).toEqual(views("all"));
     expect(stepTarget(model(), views("generated"), 1, open)).toEqual({ type: "feeds" });
-    expect(stepTarget(model(), { type: "feeds" }, 1, open)).toEqual({ type: "recentlyRead" });
+    expect(stepTarget(model(), { type: "feeds" }, 1, open)).toEqual({ type: "infrequent" });
+    expect(stepTarget(model(), { type: "infrequent" }, 1, open)).toEqual({ type: "recentlyRead" });
     expect(stepTarget(model(), { type: "recentlyRead" }, 1, open)).toEqual({ type: "annotations" });
     expect(stepTarget(model(), { type: "annotations" }, 1, open)).toEqual(cat(1));
     expect(stepTarget(model(), cat(1), -1, open)).toEqual({ type: "annotations" });

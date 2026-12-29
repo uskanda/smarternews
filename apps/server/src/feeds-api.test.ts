@@ -418,6 +418,7 @@ describe("articles of subscribed feeds", () => {
       starred: 0,
       generatedUnread: 1,
       uncategorizedUnread: 1,
+      infrequentUnread: 3,
       categories: [{ categoryId: tools.id, unread: 3, total: 3, generatedUnread: 1, generatedTotal: 1 }],
       feeds: [
         { feedId: inCategory.id, unread: 2 },

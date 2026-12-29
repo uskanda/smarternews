@@ -726,6 +726,8 @@ export const articleListQuerySchema = z.object({
   category: z.coerce.number().int().optional(),
   /** Only articles of feeds without a category. */
   uncategorized: z.enum(["true"]).optional(),
+  /** Only the feed articles of the feeds that deliver little (`isInfrequentFeed`). */
+  infrequent: z.enum(["true"]).optional(),
   origin: originSchema.optional(),
   feed: z.coerce.number().int().optional(),
   kind: kindSchema.optional(),
@@ -843,6 +845,8 @@ export type ArticleUpdate = z.infer<typeof articleUpdateSchema>;
 export const markReadSchema = z.object({
   categoryId: z.number().int().optional(),
   uncategorized: z.literal(true).optional(),
+  /** Only the feed articles of the feeds that deliver little (`isInfrequentFeed`). */
+  infrequent: z.literal(true).optional(),
   origin: originSchema.optional(),
   feedId: z.number().int().optional(),
   minImportance: importanceSchema.optional(),
@@ -884,6 +888,8 @@ export const countsSchema = z.object({
   starred: z.number().int(),
   generatedUnread: z.number().int(),
   uncategorizedUnread: z.number().int(),
+  /** Unread feed articles of the feeds that deliver little (`isInfrequentFeed`). */
+  infrequentUnread: z.number().int(),
   categories: z.array(
     z.object({
       categoryId: z.number().int(),
@@ -1079,6 +1085,17 @@ export type Feed = z.infer<typeof feedSchema>;
 
 /** How many days the stats of a feed look back, counted from when its articles were stored. */
 export const FEED_STATS_DAYS = 30;
+
+/**
+ * The most articles a feed may have stored within the last `FEED_STATS_DAYS` days and still count as one that
+ * delivers little: its articles are listed together, so that they are not lost among the feeds that deliver much.
+ */
+export const INFREQUENT_FEED_MAX = 5;
+
+/** Whether the feed delivers little: at most `INFREQUENT_FEED_MAX` articles stored within the last `FEED_STATS_DAYS` days. */
+export function isInfrequentFeed(feed: { recentArticleCount: number }): boolean {
+  return feed.recentArticleCount <= INFREQUENT_FEED_MAX;
+}
 
 /** What became of the articles a feed delivered within the last `FEED_STATS_DAYS` days. */
 export const feedStatsSchema = z.object({

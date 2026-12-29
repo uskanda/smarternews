@@ -271,13 +271,14 @@ Query parameters of the list:
 | `origin` | `generated` for articles the model wrote, `feed` for articles of subscribed feeds |
 | `feed` | Feed id; only the articles of that subscribed feed |
 | `uncategorized` | `true` for the articles of feeds that belong to no category |
+| `infrequent` | `true` for the feed articles of the feeds that deliver little: those with at most 5 articles stored within the last 30 days, the count a feed answers as `recentArticleCount` |
 | `kind` | `news` or `event` |
 | `unread` | `true` or `false` |
 | `starred` | `true` or `false` |
 | `starredStory` | `true` for the starred articles and the articles that follow a starred one up (`followsStarred`) |
 | `minImportance` | 1 to 5; only articles at or above this importance. Feed articles have no importance, so this leaves them out |
 | `includeEnded` | `true` to include events that have ended |
-| `recentlyRead` | `true` for the articles read in the last seven days, last read first. Cannot be combined with `category`, `origin`, `feed`, `uncategorized`, `kind`, `unread`, `starred`, `starredStory`, `minImportance` or `order` |
+| `recentlyRead` | `true` for the articles read in the last seven days, last read first. Cannot be combined with `category`, `origin`, `feed`, `uncategorized`, `infrequent`, `kind`, `unread`, `starred`, `starredStory`, `minImportance` or `order` |
 | `order` | `newest` (the default), `oldest` or `relevance`, see below; or `starred`: by `starredAt`, last starred first, allowed with `starred=true` only. Not allowed with `kind=event` or `recentlyRead=true`, whose order is fixed, not even as `newest` |
 | `limit` | 1 to 200, default 50 |
 | `cursor` | The `nextCursor` of the previous page |
@@ -301,7 +302,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
   -d '{"categoryId":1,"before":"2026-03-01T12:00:00.000Z"}' "$API/api/v1/articles/mark-read"
 ```
 
-`mark-read` marks the unread articles that were last updated before `before`. Pass the `asOf` of the first page of the list: articles that arrived after the list was read stay unread, and the articles of pages not loaded yet are marked too, whatever the order of the list. `categoryId`, `origin`, `feedId`, `uncategorized` (`true`) and `minImportance` narrow it; omit them all to cover everything. Events that have ended stay unread, as no list and no unread count shows them. The response lists the articles it changed as `ids`, including the duplicates marked read with the articles kept for them, and `mark-unread` takes such a list to undo the change:
+`mark-read` marks the unread articles that were last updated before `before`. Pass the `asOf` of the first page of the list: articles that arrived after the list was read stay unread, and the articles of pages not loaded yet are marked too, whatever the order of the list. `categoryId`, `origin`, `feedId`, `uncategorized` (`true`), `infrequent` (`true`) and `minImportance` narrow it; omit them all to cover everything. Events that have ended stay unread, as no list and no unread count shows them. The response lists the articles it changed as `ids`, including the duplicates marked read with the articles kept for them, and `mark-unread` takes such a list to undo the change:
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -325,6 +326,7 @@ curl -s -H "Authorization: Bearer $TOKEN" "$API/api/v1/counts"
 | `unread`, `starred` | Totals over everything |
 | `generatedUnread` | Unread generated articles |
 | `uncategorizedUnread` | Unread articles of feeds without a category |
+| `infrequentUnread` | Unread feed articles of the feeds that deliver little, as `infrequent=true` lists them |
 | `categories` | Per category: `categoryId`, `unread`, `total`, `generatedUnread`, and `generatedTotal` (its generated articles, read or not) |
 | `savedSearches` | Per [saved search](#saved-searches): `id` and `unread`, the number of results it has with `unread=true`. Unlike the other counts, ended events are included, as in a search |
 | `feeds` | Per subscribed feed: `feedId` and `unread` |
