@@ -101,4 +101,38 @@ describe("discoverFeeds", () => {
     const { fetcher: f } = fetcher({});
     await expect(discoverFeeds(f, "https://example.org/missing")).rejects.toMatchObject({ code: "invalid", message: expect.stringMatching(/404/) });
   });
+  it("gives the feeds that follow from the address of a known site without reading the page", async () => {
+    const atom = (title: string) => xml(`<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>${title}</title></feed>`);
+    const { fetcher: f, requests } = fetcher({
+      "https://github.com/acme/tool/releases.atom": () => atom("Release notes from tool"),
+      "https://github.com/acme/tool/commits.atom": () => atom("Recent Commits to tool"),
+      "https://github.com/acme/tool/tags.atom": () => new Response("gone", { status: 404 }),
+    });
+    expect(await discoverFeeds(f, "https://github.com/acme/tool")).toEqual([
+      { url: "https://github.com/acme/tool/releases.atom", title: "Release notes from tool" },
+      { url: "https://github.com/acme/tool/commits.atom", title: "Recent Commits to tool" },
+    ]);
+    expect(requests.map((request) => request.url)).not.toContain("https://github.com/acme/tool");
+  });
+
+  it("reads the page as before when the feed that follows from its address does not answer", async () => {
+    const page = `<html><head><link rel="alternate" type="application/rss+xml" title="Posts" href="/r/tools/custom.rss"></head></html>`;
+    const { fetcher: f } = fetcher({
+      "https://www.reddit.com/r/tools/.rss": () => new Response("blocked", { status: 403 }),
+      "https://www.reddit.com/r/tools": () => html(page),
+    });
+    expect(await discoverFeeds(f, "https://www.reddit.com/r/tools")).toEqual([{ url: "https://www.reddit.com/r/tools/custom.rss", title: "Posts" }]);
+  });
+
+  it("follows the lasting address a page names when the page points to no feed", async () => {
+    const page = `<html><head><link rel="canonical" href="https://www.youtube.com/channel/UCabcdefghij_-12345"></head></html>`;
+    const { fetcher: f } = fetcher({
+      "https://www.youtube.com/@somehandle": () => html(page),
+      "https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghij_-12345": () =>
+        xml(`<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Some Channel</title></feed>`),
+    });
+    expect(await discoverFeeds(f, "https://www.youtube.com/@somehandle")).toEqual([
+      { url: "https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghij_-12345", title: "Some Channel" },
+    ]);
+  });
 });
