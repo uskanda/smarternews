@@ -11,7 +11,7 @@ export const MARK_OLDER_PERIODS = [
 ] as const;
 export type MarkOlderPeriod = (typeof MARK_OLDER_PERIODS)[number];
 
-const NAME = "期間を選んで既読にする";
+const NAME = "範囲を選んで既読にする";
 /** The entry that marks read the rows above the article chosen. */
 export const ABOVE_LABEL = "選んだ記事より上の記事";
 

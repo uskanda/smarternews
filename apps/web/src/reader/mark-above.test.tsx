@@ -5,7 +5,7 @@ import { makeServer, renderApp } from "../testing/harness.tsx";
 
 const HOUR = 3_600_000;
 const list = () => screen.getByRole("region", { name: "記事の一覧" });
-const menuButton = () => screen.getByRole("button", { name: "期間を選んで既読にする" });
+const menuButton = () => screen.getByRole("button", { name: "範囲を選んで既読にする" });
 const ABOVE = "選んだ記事より上の記事";
 
 /** Category A holds four unread articles an hour apart: the list shows them newest first, `Fourth` at the top. */
