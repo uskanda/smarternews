@@ -15,4 +15,4 @@
 
 ## 3. 全体の確認
 
-- [ ] 3.1 `make verify` と `openspec validate add-rule-webhook --strict` が通ることを確かめる
+- [x] 3.1 `make verify` と `openspec validate add-rule-webhook --strict` が通ることを確かめる

@@ -9,4 +9,4 @@
 
 ## 2. 全体の確認
 
-- [ ] 2.1 `make verify` と `openspec validate add-mcp-server --strict` が通ることを確かめる
+- [x] 2.1 `make verify` と `openspec validate add-mcp-server --strict` が通ることを確かめる

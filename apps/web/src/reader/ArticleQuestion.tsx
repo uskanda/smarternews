@@ -1,6 +1,6 @@
 import { ARTICLE_QUESTION_MAX_CHARS, type ArticleAnswer } from "@smarternews/core/api";
 import { ApiError } from "@smarternews/client";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useApp } from "../app/context.ts";
 import { Button, ErrorNotice, Field } from "../ui/controls.tsx";
 
@@ -23,7 +23,6 @@ type State =
  */
 export function ArticleQuestion({ articleId }: { articleId: number }) {
   const { api } = useApp();
-  const headingId = useId();
   const [question, setQuestion] = useState("");
   const [state, setState] = useState<State>({ kind: "idle" });
   const asking = state.kind === "asking";
@@ -47,10 +46,9 @@ export function ArticleQuestion({ articleId }: { articleId: number }) {
   }
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-sm">
-      <h3 id={headingId} className="type-label-sm text-on-surface-muted">
-        記事への質問
-      </h3>
+    // No heading of its own: the label of the field says what the section is, and the outline of the pane stays the
+    // article's.
+    <section aria-label="記事への質問" className="flex flex-col gap-sm">
       <form onSubmit={(event) => void ask(event)} className="flex flex-col gap-sm">
         <Field
           label="この記事について聞きたいこと"
@@ -65,10 +63,13 @@ export function ArticleQuestion({ articleId }: { articleId: number }) {
           </Button>
         </div>
       </form>
-      {/* There, empty, from before asking, so that what comes into it is read out. */}
-      <div role="status" className={said ? undefined : "sr-only"}>
-        {said}
-      </div>
+      {/* There from the moment the question is sent, saying that it waits, so that the answer that comes into it is
+          read out. Not there before: an article pane holds other statuses, and an empty one says nothing. */}
+      {state.kind === "idle" ? null : (
+        <div role="status" className={said ? undefined : "sr-only"}>
+          {said}
+        </div>
+      )}
       {after}
     </section>
   );

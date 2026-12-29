@@ -25,12 +25,13 @@ describe("a question about the open article", () => {
     await screen.findByRole("heading", { name: "Rust release" });
 
     expect(send()).toBeDisabled();
+    expect(within(section()).queryByRole("status")).not.toBeInTheDocument();
     expect(server.llmRequests.answerQuestion).toHaveLength(0);
     await user.type(field(), "どれくらい速い？");
     await user.click(send());
 
+    expect(await within(section()).findByRole("heading", { name: "AIによる回答" })).toBeInTheDocument();
     const status = within(section()).getByRole("status");
-    expect(await within(status).findByRole("heading", { name: "AIによる回答" })).toBeInTheDocument();
     expect(status).toHaveTextContent("質問：どれくらい速い？");
     expect(status).toHaveTextContent("<b>太字</b>ではありません。");
     expect(status.querySelector("b")).toBeNull();
