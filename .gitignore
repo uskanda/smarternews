@@ -14,4 +14,6 @@ apps/mobile/ios/
 apps/mobile/expo-env.d.ts
 # Agent skills installed with `npx skills` (see skills-lock.json). Third-party content, restored on demand.
 .agents/
-.claude/
+.claude/*
+# The rules the merge gate reads are the repository's own (see "マージの方針" in AGENTS.md).
+!.claude/merge-rules.json

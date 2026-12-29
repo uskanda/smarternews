@@ -1,0 +1,35 @@
+{
+  "human_paths": [
+    "packages/core/src/db/migrations/**",
+    "apps/server/src/tokens.ts",
+    "packages/core/src/fetch/guard.ts",
+    "apps/mobile/plugins/with-release-signing.js",
+    "scripts/**",
+    "Makefile",
+    "**/package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "skills-lock.json",
+    "eslint.config.js",
+    "vitest.config.ts",
+    "tsconfig.json"
+  ],
+  "free_paths": [
+    "openspec/**",
+    "docs/**",
+    "README.md",
+    "README.ja.md",
+    "PRODUCT.md",
+    "**/*.test.ts",
+    "**/*.test.tsx"
+  ],
+  "max_lines": 1000,
+  "max_files": 30,
+  "notes": [
+    "LLMを呼ぶ回数か対象を増やす変更は、重要として扱う。利用枠を使い切らないためである。",
+    "翻訳のAPIに送る文字数の数え方を変える変更は、重要として扱う。課金を避けるためである。",
+    "保存してあるデータを書き換えるか消す変更は、重要として扱う。",
+    "外へ送る内容か送り先を変える変更（Webhook、通知、RSS）は、重要として扱う。",
+    "画面の表示と文言だけの変更は、重要でないとして扱う。"
+  ]
+}
