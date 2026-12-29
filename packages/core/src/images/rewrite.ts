@@ -2,6 +2,7 @@
 // the original, so a new key only changes the answers. Only the content of feed articles is rewritten: an
 // image in the body of a generated article is never loaded, wherever it points.
 import type { Article, ArticleTranslation, Feed, FullContent } from "../api.ts";
+import { stripTrackingParameters } from "../fetch/url.ts";
 import { renderMarkdown } from "../markdown.ts";
 import { imageProxyPath } from "./sign.ts";
 
@@ -21,8 +22,26 @@ export function relayMarkdownImages(markdown: string, key: Uint8Array): string {
   });
 }
 
+/**
+ * A link as the conversion of content writes it: `[words](URL)`, not preceded by the `!` of an image. A link
+ * whose words hold an image is not matched, and keeps its URL.
+ */
+const LINK = /(?<!!)\[((?:\\.|[^\\\]\n])*)\]\((https?:\/\/[^\s()<>]+)\)/gi;
+
+/**
+ * The Markdown with the tracking parameters taken from the URL of each link, so that following a link of a feed
+ * article does not tell the other site which feed or campaign the reader came by. Stored content keeps the URL
+ * as the feed delivered it: changing it there would read as the item having been rewritten.
+ */
+export function cleanMarkdownLinks(markdown: string): string {
+  return markdown.replace(LINK, (whole, words: string, url: string) => {
+    const clean = stripTrackingParameters(url);
+    return clean === url ? whole : `[${words}](${clean})`;
+  });
+}
+
 function relayContent<T extends { body: string; bodyHtml: string }>(content: T, key: Uint8Array): T {
-  const body = relayMarkdownImages(content.body, key);
+  const body = cleanMarkdownLinks(relayMarkdownImages(content.body, key));
   return { ...content, body, bodyHtml: renderMarkdown(body, { images: "relayed" }) };
 }
 
@@ -37,8 +56,8 @@ export function relayTranslation(translation: ArticleTranslation, key: Uint8Arra
   return {
     ...translation,
     segments: translation.segments.map((segment) => {
-      const original = relayMarkdownImages(segment.original, key);
-      const translated = segment.translated === null ? null : relayMarkdownImages(segment.translated, key);
+      const original = cleanMarkdownLinks(relayMarkdownImages(segment.original, key));
+      const translated = segment.translated === null ? null : cleanMarkdownLinks(relayMarkdownImages(segment.translated, key));
       return { original, translated, originalHtml: html(original), translatedHtml: translated === null ? null : html(translated) };
     }),
   };
