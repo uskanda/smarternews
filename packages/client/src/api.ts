@@ -56,6 +56,8 @@ import {
   termGroupSchema,
   topicSchema,
   topicRewriteResultSchema,
+  articleAnswerSchema,
+  type ArticleAnswer,
   topicStatsSchema,
   siteStatsSchema,
   blockedSiteSchema,
@@ -317,6 +319,10 @@ export function createApi(options: ApiOptions) {
     /** Proposals of a new wording, from the saved text and relevance test. Waits for the model; stores nothing. */
     proposeTopicRewrite: (id: number): Promise<TopicRewriteResult> =>
       json(topicRewriteResultSchema, `/topics/${id}/rewrite-proposals`, { method: "POST" }),
+
+    /** A question about one article, answered from what the article says. Waits for the model; stores nothing. */
+    askArticle: (id: number, question: string): Promise<ArticleAnswer> =>
+      json(articleAnswerSchema, `/articles/${id}/questions`, body("POST", { question })),
 
     articles: (filter: ArticleListQuery = {}): Promise<ArticleList> =>
       json(articleListSchema, `/articles${query(filter as Record<string, string | number | undefined>)}`),

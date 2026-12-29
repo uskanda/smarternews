@@ -133,6 +133,7 @@ export const TASK_LABEL: Record<TaskName, string> = {
   proposeSelectors: "セレクターの提案",
   digest: "ダイジェスト",
   proposeTopicRewrite: "書き直しの案",
+  answerQuestion: "記事への質問",
 };
 
 const STAGE_LABEL: Record<string, string> = {

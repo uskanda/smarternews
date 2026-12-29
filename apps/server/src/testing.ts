@@ -67,6 +67,9 @@ export function testServer(
     /** Answers the task that proposes a rewrite of a topic. Without it, a call of the task fails the test. */
     proposeTopicRewrite?: FakeHandler;
     topicRewritesPerDay?: number;
+    /** Answers a question about an article. Without it, a call of the task fails the test. */
+    answerQuestion?: FakeHandler;
+    articleQuestionsPerDay?: number;
     /** Makes every provider one that costs money, at these prices. */
     pricing?: ModelPricing;
     budget?: { monthlyBudgetUsd: number; warnRatio: number; resetDay: number };
@@ -87,6 +90,7 @@ export function testServer(
       ...(options.interpret ? { interpret: options.interpret } : {}),
       ...(options.judge ? { judge: options.judge } : {}),
       ...(options.proposeTopicRewrite ? { proposeTopicRewrite: options.proposeTopicRewrite } : {}),
+      ...(options.answerQuestion ? { answerQuestion: options.answerQuestion } : {}),
     },
     {
       webSearch: options.webSearch,
@@ -97,7 +101,8 @@ export function testServer(
       options.selectorProposalsPerDay === undefined &&
       options.digestsPerDay === undefined &&
       options.topicTrialsPerDay === undefined &&
-      options.topicRewritesPerDay === undefined
+      options.topicRewritesPerDay === undefined &&
+      options.articleQuestionsPerDay === undefined
         ? {}
         : {
             limits: {
@@ -108,6 +113,7 @@ export function testServer(
               ...(options.digestsPerDay === undefined ? {} : { digestsPerDay: options.digestsPerDay }),
               ...(options.topicTrialsPerDay === undefined ? {} : { topicTrialsPerDay: options.topicTrialsPerDay }),
               ...(options.topicRewritesPerDay === undefined ? {} : { topicRewritesPerDay: options.topicRewritesPerDay }),
+              ...(options.articleQuestionsPerDay === undefined ? {} : { articleQuestionsPerDay: options.articleQuestionsPerDay }),
             },
           }),
     },

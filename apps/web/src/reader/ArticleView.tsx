@@ -9,6 +9,7 @@ import { listPathOf, topicEditPath } from "../lib/paths.ts";
 import { AnnotatedBody, ArticleNoteSection, FILTER_SOURCE_ATTRIBUTE, SEGMENT_ATTRIBUTE } from "./Annotations.tsx";
 import { Highlighted, type AnnotationMarks } from "./highlight.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { ArticleQuestion } from "./ArticleQuestion.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { Mentions } from "./Mentions.tsx";
 
@@ -645,6 +646,8 @@ export function ArticleView({
             </ul>
           </section>
         ) : null}
+        {/* Keyed by the article, so that a question and its answer do not stay for the next one. */}
+        <ArticleQuestion key={article.id} articleId={article.id} />
         <div role="group" aria-label="記事の操作" className="flex flex-wrap gap-sm">          <Button aria-pressed={article.starred} onClick={() => onToggleStar(article)}>
             {starLabel(article)}
           </Button>

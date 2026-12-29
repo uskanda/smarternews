@@ -131,6 +131,7 @@ export function createRuntime(options: { env: Record<string, string | undefined>
       digestsPerDay: config.limits.digestsPerDay,
       topicTrialsPerDay: config.limits.topicTrialsPerDay,
       topicRewritesPerDay: config.limits.topicRewritesPerDay,
+      articleQuestionsPerDay: config.limits.articleQuestionsPerDay,
     },
     timeouts: { defaultMs: config.llm.timeoutMs, searchMs: config.llm.searchTimeoutMs },
     timeZone: () => getSettings(db).timeZone,

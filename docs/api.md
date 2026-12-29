@@ -258,6 +258,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" "$API/api/v1/topics/7/versions
 | `POST /api/v1/articles/:id/open` | Record that the article's body was shown to a reader. Returns `openedAt` |
 | `POST /api/v1/articles/:id/summary` | Ask for the summary of a feed article that is open. It then goes ahead of the others and keeps waiting after it is read. Returns `status`: `queued`, `limit` (the day has no summaries left) or `none` (this article gets no summary) |
 | `POST /api/v1/articles/:id/translation` | The translation of a feed article's content, made and stored when there is none yet |
+| `POST /api/v1/articles/:id/questions` | Ask the model one question about the article, without saving anything. See [Questions about an article](#questions-about-an-article) |
 | `POST /api/v1/articles/:id/full-content` | Fetch the full content of a feed article from its page, and answer when that is done |
 | `GET /api/v1/translation` | How much the translation API was used this month |
 | `GET /api/v1/annotations` | The reader's highlights and notes on every article, the last made first: see [Annotations](#annotations) |
@@ -386,6 +387,14 @@ The detail adds these:
 | `attachments` | The files the feed attached to a feed article (RSS enclosures, Media RSS contents and thumbnails), in the order the feed listed them: `url` (the original address), `kind` (`image`, `audio`, `video` or `other`), `mimeType`, `size` in bytes, `title`, `thumbnailOf` (for a thumbnail, the article's page; otherwise `null`) and `imageUrl` (for an image, its address on the image relay; otherwise `null`). They are not part of `body`. Empty for a generated article and for a feed article without attachments. The list does not have this field |
 | `missed` | True when the reader marked the generated article as a [miss](#misses). Always `false` for a feed article. The list does not have this field |
 | `followUpsStopped` | True when the reader [stopped the follow-ups](#stopped-follow-ups) of the generated article. Always `false` for a feed article. The list does not have this field |
+
+### Questions about an article
+
+`POST /api/v1/articles/:id/questions` takes `{"question": "..."}`: 1 to 500 characters after the white space around it is cut. It asks the `answerQuestion` task once with the question, the title and address of the article, and its text (the full content when the server has it, the stored content otherwise; the first 20,000 characters). The answer waits for the model, up to `llm.timeoutMs`. Nothing is stored: not the question, not the answer, and the article is not marked read or opened.
+
+The answer is 200 with `status`, `answer`, `answerable` and `truncated`. `status` is `answered` with `answer`, the model's words in the output language, written from the article alone. `answerable` is `false` when the article does not say what was asked; `answer` then says so. `truncated` is `true` when the article was longer than what the model was given. Without a call of the model, `answer` is `null` and `status` says why: `limit` for `limits.articleQuestionsPerDay`, `day` for `limits.llmCallsPerDay`, `budget` for the monthly budget. A question that is empty or too long answers 400. When the task fails or runs out of time, the answer is 503. An article that does not exist answers 404.
+
+The answer is text a model wrote from text of another site. Show it as plain text and never as markup.
 
 ### Misses
 

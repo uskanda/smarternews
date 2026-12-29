@@ -70,6 +70,7 @@ const tasksSchema = z.strictObject({
   proposeSelectors: z.string().optional(),
   digest: z.string().optional(),
   proposeTopicRewrite: z.string().optional(),
+  answerQuestion: z.string().optional(),
 });
 
 const configSchema = z.strictObject({
@@ -97,6 +98,8 @@ const configSchema = z.strictObject({
       topicTrialsPerDay: z.number().int().min(0).default(30),
       /** Calls that propose a rewrite of a topic, a second attempt included, counted in `llmCallsPerDay` as well. 0 switches them off. */
       topicRewritesPerDay: z.number().int().min(0).default(20),
+      /** Calls that answer a question about an article, a second attempt included, counted in `llmCallsPerDay` as well. 0 switches them off. */
+      articleQuestionsPerDay: z.number().int().min(0).default(30),
       judgeBatchSize: z.number().int().min(1).max(100).default(30),
       pagesPerRun: z.number().int().min(0).default(20),
       /**
@@ -246,11 +249,11 @@ export function webhookDestination(config: Config, env: Record<string, string | 
 }
 
 /**
- * Summaries and translations are many and simple. Left unassigned they go to the provider of this name, when
+ * Summaries and translations are many and simple, and an answer about one article is read while the reader waits. Left unassigned they go to the provider of this name, when
  * there is one, rather than to the default, which is usually the expensive one.
  */
 const CHEAP_PROVIDER = "fast";
-const CHEAP_TASKS: readonly TaskName[] = ["summarize", "translate"];
+const CHEAP_TASKS: readonly TaskName[] = ["summarize", "translate", "answerQuestion"];
 
 /**
  * A proposal of selectors reads a long page once, a digest weighs many articles at once, and a proposal of a topic

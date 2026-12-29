@@ -50,6 +50,7 @@ export * from "./llm/pricing.ts";
 export * from "./llm/runner.ts";
 export * from "./pipeline/run.ts";
 export * from "./pipeline/rewrite.ts";
+export * from "./pipeline/question.ts";
 export * from "./pipeline/trial.ts";
 export * from "./rss/rss.ts";
 export * from "./translation/adapter.ts";

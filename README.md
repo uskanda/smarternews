@@ -321,6 +321,8 @@ A topic trial asks the `interpret` task once and the `judge` task once per batch
 
 A proposal of a topic rewrite asks the `proposeTopicRewrite` task once, only when you choose "書き直しの案を出す" in the editor of a topic. Its calls count towards `llmCallsPerDay` and the monthly budget, and have a limit of their own: `topicRewritesPerDay` (20 by default, a second attempt after an invalid answer included; 0 switches proposals off). The default of `llmCallsPerDay` stays 380: these 20 fit in it. The task runs on the provider named `smart` unless `tasks` assigns another; see [docs/providers.md](docs/providers.md#proposals-of-topic-rewrites).
 
+A question about an article asks the `answerQuestion` task once, only when you choose "質問する" under an open article in the web app. The model reads that article and nothing else, and neither the question nor the answer is stored. Its calls count towards `llmCallsPerDay` and the monthly budget, and have a limit of their own: `articleQuestionsPerDay` (30 by default; 0 switches questions off). The task runs on the provider named `fast` unless `tasks` assigns another; see [docs/providers.md](docs/providers.md#questions-about-an-article).
+
 ## Development
 
 ```bash

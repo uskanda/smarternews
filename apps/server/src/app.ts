@@ -113,6 +113,8 @@ import {
   deleteRule,
   listRuleNotifications,
   listRules,
+  answerArticleQuestion,
+  articleQuestionSchema,
   webhookStatus,
   type WebhookWorker,
   previewRule,
@@ -418,6 +420,13 @@ export function createApp(deps: AppDeps): Hono {
   api.get("/mentions/articles", (c) => c.json(listMentionArticles(db, parse(mentionArticlesQuerySchema, c.req.query()), clock().toISOString())));
   api.get("/counts", (c) => c.json(getCounts(db, clock().toISOString())));
   api.get("/articles/:id", (c) => c.json(answered(getArticle(db, idParam(c, "article")))));
+  // An answer from the article alone. One model call, so the answer waits for it, up to its time limit. Nothing
+  // is stored but the record of the call.
+  api.post("/articles/:id/questions", async (c) => {
+    const id = idParam(c, "article");
+    const { question } = parse(articleQuestionSchema, await jsonBody(c));
+    return c.json(await answerArticleQuestion({ db, clock, runner }, id, question));
+  });
   api.patch("/articles/:id", async (c) =>
     c.json(answered(setArticleFlags(db, idParam(c, "article"), parse(articleUpdateSchema, await jsonBody(c)), clock().toISOString()))),
   );

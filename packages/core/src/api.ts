@@ -316,6 +316,38 @@ export const topicTrialSchema = z.object({
 });
 export type TopicTrial = z.infer<typeof topicTrialSchema>;
 
+/** The most characters a question about an article may have. */
+export const ARTICLE_QUESTION_MAX_CHARS = 500;
+/** The most characters of an answer to a question about an article. */
+export const ARTICLE_ANSWER_MAX_CHARS = 2000;
+/** Of an article's text, this much is given to the model with a question, counted from its start. */
+export const ARTICLE_QUESTION_TEXT_CHARS = 20_000;
+
+/** A question a reader asks about one article. */
+export const articleQuestionSchema = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((text) => [...text].length <= ARTICLE_QUESTION_MAX_CHARS, { message: `at most ${ARTICLE_QUESTION_MAX_CHARS} characters`, params: { code: "too_long", maximum: ARTICLE_QUESTION_MAX_CHARS, unit: "characters" } }),
+});
+export type ArticleQuestion = z.infer<typeof articleQuestionSchema>;
+
+/**
+ * The answer to a question about an article: answered, or not asked of the model because an allowance is used
+ * up. `answer` is null unless answered. Nothing of it is stored.
+ */
+export const articleAnswerSchema = z.object({
+  status: z.enum(["answered", "limit", "day", "budget"]),
+  /** Written by a model from the article alone, in the output language. */
+  answer: z.string().nullable(),
+  /** False when the article does not say what was asked: the answer then says so and tells nothing else. */
+  answerable: z.boolean(),
+  /** True when the article was longer than what the model was given, so the answer rests on its start only. */
+  truncated: z.boolean(),
+});
+export type ArticleAnswer = z.infer<typeof articleAnswerSchema>;
+
 /** A new wording of a topic that the model proposes, and what it changed. */
 export const topicRewriteProposalSchema = z.object({
   text: z.string(),
@@ -1550,6 +1582,7 @@ export const taskNameSchema = z.enum([
   "proposeSelectors",
   "digest",
   "proposeTopicRewrite",
+  "answerQuestion",
 ]);
 export type TaskName = z.infer<typeof taskNameSchema>;
 

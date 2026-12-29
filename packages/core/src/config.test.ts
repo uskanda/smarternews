@@ -20,6 +20,7 @@ describe("parseConfig", () => {
       proposeSelectors: "smart",
       digest: "smart",
       proposeTopicRewrite: "smart",
+      answerQuestion: "fast",
     });
   });
 
@@ -41,6 +42,7 @@ tasks: { default: a, judge: b }
       proposeSelectors: "a",
       digest: "a",
       proposeTopicRewrite: "a",
+      answerQuestion: "a",
     });
   });
 
@@ -83,6 +85,7 @@ providers:
       digestsPerDay: 4,
       topicTrialsPerDay: 30,
       topicRewritesPerDay: 20,
+      articleQuestionsPerDay: 30,
       judgeBatchSize: 30,
       pagesPerRun: 20,
       subscriptionCandidatesPerRun: 60,
@@ -370,5 +373,22 @@ describe("the monthly budget", () => {
     expect(() => parseConfig("limits:\n  budgetWarnRatio: 1.2\n")).toThrow(/limits\.budgetWarnRatio/);
     expect(() => parseConfig("limits:\n  budgetWarnRatio: 0\n")).toThrow(/limits\.budgetWarnRatio/);
     expect(() => parseConfig("limits:\n  monthlyBudgetUsd: -1\n")).toThrow(/limits\.monthlyBudgetUsd/);
+  });
+});
+
+describe("the article question task and its limit", () => {
+  const providers = (names: string[]) => `providers:\n${names.map((name) => `  ${name}: { adapter: claude-cli, model: m }\n`).join("")}`;
+
+  it("goes to fast when nothing is assigned, to the default when there is no fast, and to the assigned one", () => {
+    expect(resolveAssignment(parseConfig(null)).answerQuestion).toBe("fast");
+    expect(resolveAssignment(parseConfig(`${providers(["big", "smart"])}tasks:\n  default: big\n`)).answerQuestion).toBe("big");
+    const assigned = parseConfig(`${providers(["big", "fast", "local"])}tasks:\n  default: big\n  answerQuestion: local\n`);
+    expect(resolveAssignment(assigned).answerQuestion).toBe("local");
+  });
+
+  it("allows 30 questions a day unless the file says otherwise, and 0", () => {
+    expect(parseConfig(null).limits.articleQuestionsPerDay).toBe(30);
+    expect(parseConfig("limits:\n  articleQuestionsPerDay: 0\n").limits.articleQuestionsPerDay).toBe(0);
+    expect(() => parseConfig("limits:\n  articleQuestionsPerDay: -1\n")).toThrow(/limits\.articleQuestionsPerDay/);
   });
 });
