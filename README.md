@@ -225,6 +225,26 @@ translation:
 
 The server counts the characters it sends per month and sends nothing beyond `monthlyChars`, so the bill stays within what Google does not charge for; the default leaves a margin below 500,000. For the rest of such a month, and whenever no key is set or the API fails, the `translate` task of the model translates, and only the articles you open. The page of the subscribed feeds shows this month's count and the limit. [docs/providers.md](docs/providers.md) has the details, and [examples/smarternews.service](examples/smarternews.service) shows how to hand the key to the service.
 
+### MCP server
+
+An assistant that speaks the Model Context Protocol can read your articles through `packages/mcp`, a small server that runs on standard input and output and calls the API. It needs Node.js 24 and the API token:
+
+```json
+{
+  "mcpServers": {
+    "smarternews": {
+      "command": "node",
+      "args": ["/path/to/smarternews/packages/mcp/src/main.ts"],
+      "env": { "SMARTERNEWS_URL": "http://127.0.0.1:8787", "SMARTERNEWS_TOKEN": "<api token>" }
+    }
+  }
+}
+```
+
+Without `SMARTERNEWS_TOKEN` it reads the token file of a server on the same machine. Its tools list and search articles, read one article, and list feeds and categories. They only read. Add `"--allow-write"` to `args` and one more tool marks an article read or starred; no tool subscribes, deletes, changes a setting or fetches an address.
+
+Article text comes from other sites, and a page can hold text written to steer an assistant. Every answer that carries article text says so to the model, but that is advice, not a barrier: leave `--allow-write` off unless you want the marks, and give the assistant no tools you would not trust it with while it reads the web. The token given to the MCP server is the full API token, so run it only on a machine you trust with that token.
+
 ## Running as a service
 
 [examples/smarternews.service](examples/smarternews.service) is a systemd user unit, and [examples/io.github.uskanda.smarternews.plist](examples/io.github.uskanda.smarternews.plist) is a launchd agent for macOS. The comments at the top of each give the install commands.

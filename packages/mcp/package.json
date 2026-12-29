@@ -1,0 +1,17 @@
+{
+  "name": "@smarternews/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@smarternews/client": "workspace:*",
+    "@smarternews/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@smarternews/server": "workspace:*"
+  }
+}
