@@ -65,6 +65,7 @@ import {
   topicTrialSchema,
   topicTrialStartSchema,
   translationStatusSchema,
+  webhookStatusSchema,
   usageSchema,
   type Article,
   type ArticleList,
@@ -144,6 +145,7 @@ import {
   type TopicTrialRequest,
   type TopicTrialStart,
   type TranslationStatus,
+  type WebhookStatus,
 } from "@smarternews/core/api";
 import { z } from "zod";
 
@@ -492,6 +494,8 @@ export function createApi(options: ApiOptions) {
     usage: (): Promise<Usage> => json(usageSchema, "/usage"),
     /** How much the translation API was used this month, and whether it has a key. */
     translation: (): Promise<TranslationStatus> => json(translationStatusSchema, "/translation"),
+    /** How the webhook of the server's configuration stands. Its address is not answered, only its host. */
+    webhook: (): Promise<WebhookStatus> => json(webhookStatusSchema, "/webhook"),
   };
 }
 

@@ -1346,7 +1346,7 @@ export type FilterArticlesQuery = z.infer<typeof filterArticlesQuerySchema>;
 // ---- rules -------------------------------------------------------------------------------------
 
 /** What a rule does to a feed article when it is first stored. */
-export const ruleActionSchema = z.enum(["star", "read", "notify", "summarize"]);
+export const ruleActionSchema = z.enum(["star", "read", "notify", "summarize", "webhook"]);
 export type RuleAction = z.infer<typeof ruleActionSchema>;
 export const RULE_ACTIONS = ruleActionSchema.options;
 
@@ -1371,6 +1371,39 @@ const ruleFields = {
     .refine((actions) => new Set(actions).size === actions.length, "an action is chosen twice"),
   enabled: z.boolean(),
 };
+
+/** How often the sending of one article to the webhook is tried before it is given up. */
+export const WEBHOOK_MAX_ATTEMPTS = 4;
+
+/** What became of sending one article to the webhook. */
+export const webhookDeliverySchema = z.object({
+  articleId: z.number().int(),
+  title: z.string(),
+  requestedAt: z.string(),
+  attempts: z.number().int(),
+  /** `waiting` until it is delivered or given up after `WEBHOOK_MAX_ATTEMPTS` attempts. */
+  state: z.enum(["waiting", "delivered", "failed"]),
+  deliveredAt: z.string().nullable(),
+  /** Why the last attempt failed: a status or a kind of failure. Null when none failed. */
+  lastError: z.string().nullable(),
+});
+export type WebhookDelivery = z.infer<typeof webhookDeliverySchema>;
+
+/** The webhook of the configuration file as the screens see it: never its whole address, and never its secret. */
+export const webhookStatusSchema = z.object({
+  /** False while `webhook.url` is not in config.yaml: nothing is sent then. */
+  configured: z.boolean(),
+  /** The host of the address, for telling where articles go. Null while not configured. */
+  host: z.string().nullable(),
+  /** Whether the requests are signed. */
+  signed: z.boolean(),
+  waiting: z.number().int(),
+  /** Given up within the last seven days. */
+  failed: z.number().int(),
+  /** The latest requests, newest first. */
+  recent: z.array(webhookDeliverySchema),
+});
+export type WebhookStatus = z.infer<typeof webhookStatusSchema>;
 
 export const ruleCreateSchema = z.object({ ...ruleFields, enabled: ruleFields.enabled.optional() });
 export type RuleCreate = z.infer<typeof ruleCreateSchema>;

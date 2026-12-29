@@ -153,6 +153,20 @@ const configSchema = z.strictObject({
       cacheMaxBytes: z.number().int().min(1).default(1_000_000_000),
     })
     .prefault({}),
+  /**
+   * Where the feed articles go that a rule asks to send. Only this file names the address: it cannot be set
+   * through the API. Left out, nothing is sent.
+   */
+  webhook: z
+    .strictObject({
+      url: z
+        .url({ protocol: /^https?$/ })
+        .refine((url) => URL.canParse(url) && new URL(url).username === "" && new URL(url).password === "", "must not hold a user name or a password"),
+      /** Name of the environment variable that holds the secret the requests are signed with. The secret itself never goes into the file. */
+      secretEnv: z.string().min(1).optional(),
+      timeoutMs: z.number().int().min(100).max(60_000).default(10_000),
+    })
+    .optional(),
   newsSearch: z
     .strictObject({
       /** The older way to name a single engine. Read as a list of one; nothing else reads it. */
@@ -216,6 +230,19 @@ export function translationApiKey(config: Config, env: Record<string, string | u
   const name = config.translation.google?.apiKeyEnv;
   const key = name === undefined ? "" : (env[name] ?? "").trim();
   return key.length > 0 ? key : null;
+}
+
+/**
+ * Where the webhook sends, with the secret from the environment. Null without `webhook.url`. A named variable
+ * that is not set is an error: requests the operator meant to sign are never sent unsigned.
+ */
+export function webhookDestination(config: Config, env: Record<string, string | undefined>): { url: string; secret: string | null; timeoutMs: number } | null {
+  if (config.webhook === undefined) return null;
+  const { url, secretEnv, timeoutMs } = config.webhook;
+  if (secretEnv === undefined) return { url, secret: null, timeoutMs };
+  const secret = (env[secretEnv] ?? "").trim();
+  if (secret.length === 0) throw new ConfigError(`webhook.secretEnv names the environment variable ${secretEnv}, which is not set`);
+  return { url, secret, timeoutMs };
 }
 
 /**

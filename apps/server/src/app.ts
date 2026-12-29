@@ -113,6 +113,8 @@ import {
   deleteRule,
   listRuleNotifications,
   listRules,
+  webhookStatus,
+  type WebhookWorker,
   previewRule,
   ruleCreateSchema,
   ruleNotificationsQuerySchema,
@@ -190,6 +192,8 @@ export interface AppDeps {
   fullContent: FullContentWorker;
   /** Makes the digests; asked here to make one now. */
   digests: DigestWorker;
+  /** Sends what rules ask for to the webhook. Asked here how it stands. Without it, the server has no webhook. */
+  webhooks?: WebhookWorker;
   /** Tries the text of a topic before it is saved, one trial at a time, and keeps the results in memory. */
   trials: TopicTrials;
   /** The relay of images: the key that signs their URLs, and what fetches and keeps them. */
@@ -546,6 +550,9 @@ export function createApp(deps: AppDeps): Hono {
   });
   // The feed articles a rule made ones the app notifies, for the periodic check of the app.
   api.get("/rule-notifications", (c) => c.json(listRuleNotifications(db, parse(ruleNotificationsQuerySchema, c.req.query()))));
+
+  // How the webhook of the configuration file stands. Read-only: its address is set in that file alone.
+  api.get("/webhook", (c) => c.json(deps.webhooks?.status() ?? webhookStatus(db, null)));
 
   // list views: how each entry of the left pane and the drawer orders its articles, shared by both apps
   api.get("/list-views", (c) => c.json(listListViews(db)));

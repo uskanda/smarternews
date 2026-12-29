@@ -3,6 +3,7 @@ import { RULE_ACTIONS } from "@smarternews/core/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { ApiError, type FieldProblem } from "@smarternews/client";
+import { useWebhookStatus } from "../api/queries.ts";
 import { useApp } from "../app/context.ts";
 import { useToast } from "../shell/toast.tsx";
 import { Button, messageFor } from "../ui/controls.tsx";
@@ -16,6 +17,7 @@ export const RULE_ACTION_LABEL: Record<RuleAction, string> = {
   read: "既読にする",
   notify: "通知する",
   summarize: "要約を頼む",
+  webhook: "Webhookに送る",
 };
 
 /** What the rule does, in one line. */
@@ -26,6 +28,19 @@ export function actionsLabel(rule: Pick<Rule, "actions">): string {
 export function useRuleRefresh() {
   const client = useQueryClient();
   return () => void client.invalidateQueries({ queryKey: ["rules"] });
+}
+
+/** Where "Webhookに送る" sends, or that the server has nowhere to send yet. Shown while the action is chosen. */
+function WebhookHint() {
+  const status = useWebhookStatus().data;
+  if (!status) return null;
+  return (
+    <p className="type-label-sm text-on-surface-muted">
+      {status.configured
+        ? `Webhookは、記事のタイトル、URL、本文の冒頭を、サーバーの設定ファイルで決めた送り先（${status.host}）へ送ります。`
+        : "Webhookの送り先が決まっていないので、いまは送りません。サーバーの config.yaml の webhook.url に送り先を書いて、サーバーを起動し直してください。"}
+    </p>
+  );
 }
 
 interface Draft {
@@ -151,6 +166,7 @@ export function RuleForm({ rule, onDone }: { rule?: Rule; onDone?: () => void })
         <p className="type-label-sm text-on-surface-muted">
           通知は、Androidアプリの通知の設定が「出さない」以外のときに出ます。既読にした記事は通知しません。要約は、自動の要約をしない購読フィードの記事にも作り、1日の要約の上限に数えます。
         </p>
+        {draft.actions.includes("webhook") ? <WebhookHint /> : null}
       </fieldset>
       {general ? (
         <p role="alert" className="type-label-sm text-error">

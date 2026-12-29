@@ -17,14 +17,15 @@ import { compileConditions, conditionProblems, matchesAll, normalizedValue, Text
 import { hiddenByFilters, hiddenDuplicate, SUMMARY_COLUMNS, toSummary } from "./articles.ts";
 import type { Database } from "./database.ts";
 import { json, num, numOrNull, str, strOrNull, type Row } from "./rows.ts";
+import { requestWebhookDelivery } from "./webhooks.ts";
 
 // A rule acts on a feed article once, when it is first stored: it stars it, marks it read, makes it one the app
-// notifies, or asks for its summary. Its conditions and scope have the form of a filter's and are matched the
+// notifies, asks for its summary, or asks to send it to the webhook. Its conditions and scope have the form of a filter's and are matched the
 // same way. Nothing a rule matched is kept, only what it did, on the article: a rule never applies to what is
 // stored already. No model is involved.
 
 /** The column that holds each action. */
-const ACTION_COLUMN: Record<RuleAction, string> = { star: "star", read: "mark_read", notify: "notify", summarize: "summarize" };
+const ACTION_COLUMN: Record<RuleAction, string> = { star: "star", read: "mark_read", notify: "notify", summarize: "summarize", webhook: "webhook" };
 
 function toScope(row: Row): FilterScope {
   switch (str(row.scope)) {
@@ -116,8 +117,8 @@ export function createRule(db: Database, input: RuleCreate, clock: Clock): Rule 
   const id = num(
     db
       .prepare(
-        `INSERT INTO rules (scope, category_id, feed_id, enabled, conditions, star, mark_read, notify, summarize, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO rules (scope, category_id, feed_id, enabled, conditions, star, mark_read, notify, summarize, webhook, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(scope, categoryId, feedId, (input.enabled ?? true) ? 1 : 0, JSON.stringify(input.conditions), ...actionColumns(input.actions), clock().toISOString())
       .lastInsertRowid,
@@ -138,7 +139,7 @@ export function updateRule(db: Database, id: number, patch: RuleUpdate): Rule {
   if (findSameRule(db, next, id)) throw refuseSame();
   const [scope, categoryId, feedId] = scopeColumns(next.scope);
   db.prepare(
-    `UPDATE rules SET scope = ?, category_id = ?, feed_id = ?, enabled = ?, conditions = ?, star = ?, mark_read = ?, notify = ?, summarize = ?
+    `UPDATE rules SET scope = ?, category_id = ?, feed_id = ?, enabled = ?, conditions = ?, star = ?, mark_read = ?, notify = ?, summarize = ?, webhook = ?
       WHERE id = ?`,
   ).run(scope, categoryId, feedId, next.enabled ? 1 : 0, JSON.stringify(next.conditions), ...actionColumns(next.actions), id);
   return getRule(db, id);
@@ -225,6 +226,8 @@ export function applyRules(db: Database, articleId: number, now: string): void {
     now,
     articleId,
   );
+  // Sent later, by the worker of the webhook: storing an article never waits for another server.
+  if (actions.has("webhook")) requestWebhookDelivery(db, articleId, now);
 }
 
 /**

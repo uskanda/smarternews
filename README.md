@@ -271,7 +271,7 @@ fetch:
   allowPrivateHosts: [feeds.home.example]
 ```
 
-A refused fetch is recorded like any other failed fetch, so the run history shows the URL and the reason. Calls to model providers are not restricted, because you choose those addresses yourself.
+A refused fetch is recorded like any other failed fetch, so the run history shows the URL and the reason. Calls to model providers are not restricted, because you choose those addresses yourself. The same holds for the webhook that rules can send articles to: its one address is `webhook.url` in `config.yaml`, no request of the API can change it, and a redirect from it is not followed. [docs/api.md](docs/api.md#webhook) describes what is sent.
 
 ## Failed runs and restarts
 

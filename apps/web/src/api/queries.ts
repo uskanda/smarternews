@@ -347,6 +347,12 @@ export function useTranslationStatus() {
   return useQuery({ queryKey: ["translation-status"], queryFn: () => api.translation() });
 }
 
+/** How the webhook of the server stands: whether it has one, and what became of what rules sent. */
+export function useWebhookStatus() {
+  const { api } = useApp();
+  return useQuery({ queryKey: ["webhook-status"], queryFn: () => api.webhook() });
+}
+
 /** How often an open article is fetched again while its summary is on its way, and for how long. */
 const SUMMARY_POLL_MS = 5_000;
 const SUMMARY_POLL_TRIES = 36;

@@ -13,6 +13,7 @@ import {
   SummaryWorker,
   DigestWorker,
   TranslationService,
+  WebhookWorker,
   type ArticleContent,
   type Category,
   type Kind,
@@ -69,6 +70,8 @@ export function testServer(
     /** Makes every provider one that costs money, at these prices. */
     pricing?: ModelPricing;
     budget?: { monthlyBudgetUsd: number; warnRatio: number; resetDay: number };
+    /** The webhook of the server. Its requests go to the stand-in sites. Left out, the server has none. */
+    webhook?: { url: string; secret?: string };
   } = {},
 ) {
   const db = createTestDb();
@@ -145,10 +148,20 @@ export function testServer(
   const imageFetcher = new Fetcher({ userAgent: "test", hostIntervalMs: 0, timeoutMs: 1000, maxBytes: 5_000_000, fetchImpl: site.fetchImpl, clock, sleep: async () => {} });
   const imageCache = new ImageCache({ dir: join(tmpdir(), `sn-test-images-${randomUUID()}`), maxBytes: 100_000_000, maxAgeMs: 7 * 86_400_000, clock });
   const images = { key: IMAGE_KEY, proxy: new ImageProxy({ fetcher: imageFetcher, cache: imageCache, log: () => {} }) };
+  // What rules ask for is sent when a test tells the worker to look: `webhooks.tick()`, then `webhooks.idle()`.
+  const webhooks = new WebhookWorker({
+    db,
+    clock,
+    destination: options.webhook ? { url: options.webhook.url, secret: options.webhook.secret ?? null } : null,
+    userAgent: "test",
+    fetchImpl: site.fetchImpl,
+    log: () => {},
+  });
   const app = createApp({
     db,
     clock,
     queue,
+    webhooks,
     runner: llm.runner,
     fetcher,
     poller,
@@ -182,6 +195,7 @@ export function testServer(
     summarizer,
     fullContent,
     digests,
+    webhooks,
     trials,
     imageKey: IMAGE_KEY,
     /** What the stand-in for the translation API was asked. Null on a server without a key. */

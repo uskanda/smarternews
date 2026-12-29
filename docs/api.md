@@ -834,7 +834,7 @@ Status 400 answers a wrong regular expression, a keep filter over everything, an
 
 ## Rules
 
-Rules act on a feed article once, when it is first stored. They take the conditions and scope of [filters](#filters) and do one or more of four things: `star` stars the article, `read` marks it read, `notify` makes it one the Android app notifies, and `summarize` asks for its automatic summary. An article that meets several enabled rules gets the actions of them all. An article marked read is not notified.
+Rules act on a feed article once, when it is first stored. They take the conditions and scope of [filters](#filters) and do one or more of five things: `star` stars the article, `read` marks it read, `notify` makes it one the Android app notifies, `summarize` asks for its automatic summary, and `webhook` sends it to the [webhook](#webhook) of the server's configuration. An article that meets several enabled rules gets the actions of them all. An article marked read is not notified.
 
 A rule never applies to what is stored already: not when it is added, changed or switched on, and not when a feed rewrites an item it delivered before. It leaves alone an article that a filter hides when it is stored, a hidden [duplicate](#duplicates-across-feeds), and generated articles. No model is called to match a rule.
 
@@ -861,7 +861,7 @@ Rule fields:
 |---|---|
 | `scope` | As a filter's: `{"type":"all"}`, `{"type":"category","categoryId":1}` or `{"type":"feed","feedId":2}` |
 | `conditions` | As a filter's: 1 to 10 conditions; an article must meet all of them |
-| `actions` | One or more of `star`, `read`, `notify` and `summarize`, each once. Answered in that order |
+| `actions` | One or more of `star`, `read`, `notify`, `summarize` and `webhook`, each once. Answered in that order |
 | `enabled` | `false` keeps the rule without applying it. `true` by default |
 
 Status 400 answers a rule without an action, a wrong regular expression, and a scope that names a missing category or feed. A rule with the same scope, conditions and actions as a registered one gets status 409. Deleting a category or a feed deletes the rules of that scope.
@@ -869,6 +869,60 @@ Status 400 answers a rule without an action, a wrong regular expression, and a s
 `POST /api/v1/rules/preview` takes `scope` and `conditions` and answers with a count such as `{"matchCount":3}`: the stored feed articles of the scope that meet the conditions, without those a filter hides and hidden duplicates. Nothing is stored and no article changes.
 
 `GET /api/v1/rule-notifications` answers `items`, newest first by `notifiedAt`, the time a rule made the article one to notify. Each item has `notifiedAt`, `feedTitle` and `article`, which has the fields of an article in the list. Only unread articles that no filter hides are listed. `after` takes a time and keeps the articles made ones to notify after it; `limit` takes 1 to 200 and is 50 by default.
+
+### Webhook
+
+A rule with the action `webhook` sends each article it meets to one address, by `POST`, as JSON. The address is `webhook.url` in `config.yaml` on the server and nowhere else: no request of this API sets or changes it, so the API token alone never decides where the server sends requests. Without `webhook.url` nothing is sent, and what rules ask for is recorded as failed with `not configured`.
+
+```yaml
+webhook:
+  url: https://hooks.example.org/smarternews
+  secretEnv: SMARTERNEWS_WEBHOOK_SECRET   # optional: the name of the environment variable that holds the secret
+  timeoutMs: 10000                        # optional, 10 seconds by default
+```
+
+The request:
+
+```json
+{
+  "event": "rule.matched",
+  "sentAt": "2026-03-01T12:00:05.000Z",
+  "article": {
+    "id": 42,
+    "title": "Outage in region A",
+    "url": "https://status.example.org/42",
+    "author": null,
+    "publishedAt": "2026-03-01T11:58:00.000Z",
+    "excerpt": "The first 500 characters of the delivered text, without markup.",
+    "feed": { "id": 2, "title": "Status", "url": "https://status.example.org/feed.xml" },
+    "categoryId": null
+  }
+}
+```
+
+| Header | Content |
+|---|---|
+| `Content-Type` | `application/json; charset=utf-8` |
+| `X-Smarternews-Event` | `rule.matched` |
+| `X-Smarternews-Delivery` | The id of the article. An article is delivered at most once, so a receiver that sees an id twice got a second attempt of a request it already answered |
+| `X-Smarternews-Signature` | With `secretEnv` only: `sha256=` and the HMAC-SHA256 of the body under the secret, in hex. Compare it in constant time before trusting the body |
+
+The server starts only when the variable `secretEnv` names is set: requests meant to be signed are never sent unsigned. The address takes `http` and `https`, and no user name or password. Unlike the crawler, the webhook may reach a private address, because the operator of the server wrote the address. A redirect is not followed. The answer's content is never read or stored.
+
+An article is sent after it is stored, within about 30 seconds, and storing never waits for the receiver. An answer with a status from 200 to 299 is a delivery. Anything else is tried again 1, 5 and 30 minutes after the attempt before it, and given up after 4 attempts. A request that waited for more than a day is not sent. What became of a request is kept for 7 days.
+
+`GET /api/v1/webhook` answers how the webhook stands. It names the host of the address, never the whole address or the secret:
+
+| Field | Content |
+|---|---|
+| `configured` | `false` without `webhook.url` |
+| `host` | The host of the address, or `null` |
+| `signed` | Whether the requests are signed |
+| `waiting` | Requests still to be sent or tried again |
+| `failed` | Requests given up |
+| `recent` | The latest 20 requests, newest first: `articleId`, `title`, `requestedAt`, `attempts`, `state` (`waiting`, `delivered` or `failed`), `deliveredAt` and `lastError` |
+
+`lastError` is one of `HTTP status 503` (with the status the receiver answered), `redirect (HTTP status 302) not followed`, `timed out`, `could not connect`, `too old to send` and `not configured`.
 
 ## List views
 
