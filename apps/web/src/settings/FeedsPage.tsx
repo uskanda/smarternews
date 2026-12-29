@@ -9,6 +9,7 @@ import { ApiError, checkText, conflictLabel, feedErrorLabel, fieldMessage, forma
 import { useCategories, useFeeds, useSettings, useTimeZone, useTranslationStatus } from "../api/queries.ts";
 import { useApp } from "../app/context.ts";
 import { useToast } from "../shell/toast.tsx";
+import { FeedBulkActions } from "./FeedBulkActions.tsx";
 import { FeedDeletionDialog } from "./FeedDeletionDialog.tsx";
 import { firstField, useInlineEditFocus } from "./inline-edit-focus.ts";
 import { AddFeedForm, CategorySelect, NO_CATEGORY } from "./AddFeedForm.tsx";
@@ -382,7 +383,12 @@ function FeedRow({
   settings,
   timeZone,
   initiallyEditing = false,
+  selected,
+  onSelect,
 }: {
+  /** Whether the row is among those chosen for a change to several feeds at once. */
+  selected: boolean;
+  onSelect: (selected: boolean) => void;
   feed: Feed;
   categories: Category[];
   settings: Settings | undefined;
@@ -402,6 +408,13 @@ function FeedRow({
     <li id={rowId(feed.id)} className="flex scroll-mt-md flex-col gap-xs border-b border-outline py-md type-body-md">
 
       <div className="flex flex-wrap items-baseline gap-x-lg gap-y-xs">
+        <input
+          type="checkbox"
+          className="cursor-pointer self-center accent-primary"
+          aria-label={`${feed.title}を選ぶ`}
+          checked={selected}
+          onChange={(event) => onSelect(event.target.checked)}
+        />
         <span data-feed-heading tabIndex={-1} className="type-label-md">
           {feed.title}
         </span>
@@ -633,6 +646,17 @@ function Feeds() {
   const categories = useCategories().data ?? [];
   const settings = useSettings().data;
   const timeZone = useTimeZone();
+  // The rows chosen for a change to several feeds at once. A feed that has gone since is not among the chosen.
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const chosen = (feeds.data ?? []).filter((feed) => selected.has(feed.id));
+  const allChosen = feeds.data !== undefined && feeds.data.length > 0 && chosen.length === feeds.data.length;
+  const select = (id: number, on: boolean) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   // Opened from the list of a feed as /settings/feeds#feed-<id>: once the rows are there, that row is brought
   // into view and its name takes the focus, so that the reader starts where the problem is. The settings dialog
   // above a feed's list links to /settings/feeds#feed-<id>-edit instead, and that row starts with its form open
@@ -676,6 +700,10 @@ function Feeds() {
             </Button>
           </div>
         ) : null}
+        {feeds.data && feeds.data.length > 0 ? (
+          <Checkbox label="すべて選ぶ" checked={allChosen} onChange={(event) => setSelected(event.target.checked ? new Set(feeds.data.map((feed) => feed.id)) : new Set())} />
+        ) : null}
+        {chosen.length > 0 ? <FeedBulkActions feeds={chosen} categories={categories} onDone={(failed) => setSelected(new Set(failed))} /> : null}
         <ul>
           {listed?.map((feed) => (
             <FeedRow
@@ -685,6 +713,8 @@ function Feeds() {
               settings={settings}
               timeZone={timeZone}
               initiallyEditing={target?.edit === true && target.feedId === feed.id}
+              selected={selected.has(feed.id)}
+              onSelect={(on) => select(feed.id, on)}
             />
           ))}
         </ul>
