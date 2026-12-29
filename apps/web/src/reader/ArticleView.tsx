@@ -1,7 +1,7 @@
 import type { Article, ArticleRef, ArticleTranslation } from "@smarternews/core/api";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link } from "react-router";
-import { ApiError, type TermMatcher, eventTime, formatDate, formatDay, formatFull, fullContentErrorLabel, registrationLabel } from "@smarternews/client";
+import { ApiError, type TermMatcher, eventTime, formatDate, formatDay, formatFull, fullContentErrorLabel, readingTimeLabel, registrationLabel } from "@smarternews/client";
 import { useArticle, useArticleTranslation, useSummaryRequest, useTermMatcher } from "../api/queries.ts";
 import { Badge, Button, ErrorNotice, Loading, StarMark } from "../ui/controls.tsx";
 import { articleLink } from "../lib/article-link.ts";
@@ -407,6 +407,8 @@ export function ArticleView({
   // The full content stands in the place of what the feed delivered, unless the reader switched back to that.
   const fullShown = article.fullContent !== null && !fullContent.showDelivered;
   const translated = article.translation !== null && (fullShown || article.fullContent === null);
+  // Guessed from the text shown: the full content once it is there, else what the feed delivered or the model wrote.
+  const readingTime = readingTimeLabel(fullShown ? article.fullContent!.body : article.body);
   // The title as the site wrote it, which a filter matches: the line under a translated title, or the headline.
   const originalTitleShown = article.translatedTitle !== null && article.translatedTitle !== article.title;
   const filterSource = (original: boolean) => (delivered && original ? { [FILTER_SOURCE_ATTRIBUTE]: "" } : {});
@@ -438,6 +440,7 @@ export function ArticleView({
             </>
           )}
           {article.revision > 0 ? <span>更新 {article.revision}回</span> : null}
+          {readingTime ? <span>{readingTime}</span> : null}
           {article.starred ? <StarMark /> : null}
           {/* The star and the read state, within reach without scrolling to the end; the same switches stay there. */}
           <span role="group" aria-label="スターと既読" className="flex flex-wrap items-center gap-xs">

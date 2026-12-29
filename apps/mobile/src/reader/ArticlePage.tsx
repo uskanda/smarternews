@@ -1,4 +1,4 @@
-import { ApiError, eventTime, formatDay, formatFull, fullContentErrorLabel, registrationLabel, type TermMatcher } from "@smarternews/client";
+import { ApiError, eventTime, formatDay, formatFull, fullContentErrorLabel, readingTimeLabel, registrationLabel, type TermMatcher } from "@smarternews/client";
 import type { Article, ArticleTranslation } from "@smarternews/core/api";
 import { memo, useEffect, useRef } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -195,18 +195,22 @@ export const ArticlePage = memo(function ArticlePage({
   // The originals the body is drawn from, in which highlights are found.
   const parts = translated ? article.translation!.segments.map((segment) => segment.original) : [fullShown ? article.fullContent!.body : article.body];
   const note = delivered ? fullContentNote(article, fullContentFetching, fullContentRequestFailed, deliveredShown) : null;
+  // Guessed from the text shown: the full content once it is there, else what the feed delivered or the model wrote.
+  const readingTime = readingTimeLabel(fullShown ? article.fullContent!.body : article.body);
   const meta = (
     delivered
       ? [
           sourceName || (feeds.data?.find((entry) => entry.id === article.feedId)?.title ?? ""),
           article.author,
           `${formatFull(article.updatedAt, timeZone)} に公開`,
+          readingTime,
         ]
       : [
           sourceName || (categories.data?.find((entry) => entry.id === article.categoryId)?.name ?? ""),
           `${formatFull(article.updatedAt, timeZone)} に更新`,
           `重要度 ${article.importance}`,
           article.revision > 0 ? `更新 ${article.revision}回` : null,
+          readingTime,
         ]
   ).filter((part): part is string => Boolean(part));
 

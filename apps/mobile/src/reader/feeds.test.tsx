@@ -212,6 +212,18 @@ describe("a feed article in the list", () => {
 });
 
 describe("a feed article that is opened", () => {
+  it("says how long a long article takes to read, with the feed and the date", async () => {
+    const server = await makeServer();
+    const tools = await server.category("Tools");
+    const blog = await server.feed("Blog", tools.id);
+    await server.feedArticle(blog.id, { title: "Long read", at: at(60), body: "あ".repeat(2000) });
+    await renderApp({ server, url: `/list/feed-${blog.id}` });
+    await press(/^Long read/);
+
+    expect(await screen.findByRole("header", { name: "Long read" })).toBeOnTheScreen();
+    expect(screen.getByLabelText("Blog、2026年3月1日 11:00 に公開、読む目安 約4分")).toBeOnTheScreen();
+  });
+
   it("shows the headline, the feed, the author, when it was published, the content, and the way to its page first", async () => {
     const { server, blog } = await seeded();
     (WebBrowser.openBrowserAsync as jest.Mock).mockClear();
