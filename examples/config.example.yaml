@@ -58,7 +58,7 @@ translation:
 
 limits:
   llmCallsPerRun: 40      # a run stops, and is recorded as stopped_by_limit, when it reaches this
-  llmCallsPerDay: 380     # calls of runs, proposals of selectors, topic trials and proposals of topic rewrites, counted from midnight in the configured time zone
+  llmCallsPerDay: 500     # calls of runs, proposals of selectors, topic trials, proposals of topic rewrites and questions about articles, counted from midnight in the configured time zone
   summariesPerDay: 100    # summaries of feed articles, counted apart from the calls of runs
   selectorProposalsPerDay: 50   # proposals of selectors for web feeds; they count towards llmCallsPerDay too
   digestsPerDay: 4        # calls for digests, counted apart from the calls of runs; 0 makes no digest

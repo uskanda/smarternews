@@ -303,7 +303,7 @@ Planned retries are stored, so they survive a restart; a retry that came due whi
 
 ## Limits on model use
 
-A run stops when it has made `llmCallsPerRun` model calls (40 by default). Once the day has reached `llmCallsPerDay` (380 by default), no run calls a model. Articles finished before a stop are kept, and the next run continues with the rest. `GET /api/v1/providers` shows the calls made today.
+A run stops when it has made `llmCallsPerRun` model calls (40 by default). Once the day has reached `llmCallsPerDay` (500 by default), no run calls a model. Articles finished before a stop are kept, and the next run continues with the rest. `GET /api/v1/providers` shows the calls made today.
 
 Summaries of feed articles are counted apart. Once the day has made `summariesPerDay` of them (100 by default), no more are made until the next day, which starts with the newest articles that still wait. Summaries do not count towards `llmCallsPerDay`, and the calls of runs do not count towards `summariesPerDay`. The `summarize` task runs on the provider named `fast` unless `tasks` in `config.yaml` assigns another; see [docs/providers.md](docs/providers.md).
 
@@ -317,11 +317,11 @@ Digests are counted apart as well: `digestsPerDay` (4 by default, 0 makes none) 
 
 Proposals of selectors for web feeds count towards `llmCallsPerDay` as well, and have a limit of their own: `selectorProposalsPerDay` (50 by default). The default of `llmCallsPerDay` was 300 before web feeds; it grew by these 50. On a day that has reached either limit, the candidates come from the server's own guess, and the page says so.
 
-A topic trial asks the `interpret` task once and the `judge` task once per batch of stored candidates, about three calls. Its calls count towards `llmCallsPerDay` and the monthly budget, and have a limit of their own: `topicTrialsPerDay` (30 by default, a second attempt after an invalid answer included; 0 switches trials off). The default of `llmCallsPerDay` grew from 350 to 380 by these 30. A trial whose calls do not fit in what the day leaves is refused before it calls a model.
+A topic trial asks the `interpret` task once and the `judge` task once per batch of stored candidates, about three calls. Its calls count towards `llmCallsPerDay` and the monthly budget, and have a limit of their own: `topicTrialsPerDay` (30 by default, a second attempt after an invalid answer included; 0 switches trials off). A trial whose calls do not fit in what the day leaves is refused before it calls a model.
 
-A proposal of a topic rewrite asks the `proposeTopicRewrite` task once, only when you choose "書き直しの案を出す" in the editor of a topic. Its calls count towards `llmCallsPerDay` and the monthly budget, and have a limit of their own: `topicRewritesPerDay` (20 by default, a second attempt after an invalid answer included; 0 switches proposals off). The default of `llmCallsPerDay` stays 380: these 20 fit in it. The task runs on the provider named `smart` unless `tasks` assigns another; see [docs/providers.md](docs/providers.md#proposals-of-topic-rewrites).
+A proposal of a topic rewrite asks the `proposeTopicRewrite` task once, only when you choose "書き直しの案を出す" in the editor of a topic. Its calls count towards `llmCallsPerDay` and the monthly budget, and have a limit of their own: `topicRewritesPerDay` (20 by default, a second attempt after an invalid answer included; 0 switches proposals off). The task runs on the provider named `smart` unless `tasks` assigns another; see [docs/providers.md](docs/providers.md#proposals-of-topic-rewrites).
 
-A question about an article asks the `answerQuestion` task once, only when you choose "質問する" under an open article in the web app. The model reads that article and nothing else, and neither the question nor the answer is stored. Its calls count towards `llmCallsPerDay` and the monthly budget, and have a limit of their own: `articleQuestionsPerDay` (30 by default; 0 switches questions off). The task runs on the provider named `fast` unless `tasks` assigns another; see [docs/providers.md](docs/providers.md#questions-about-an-article).
+A question about an article asks the `answerQuestion` task once, only when you choose "質問する" under an open article in the web app. The model reads that article and nothing else, and neither the question nor the answer is stored. Its calls count towards `llmCallsPerDay` and the monthly budget, and have a limit of their own: `articleQuestionsPerDay` (30 by default; 0 switches questions off). The default of `llmCallsPerDay`, 500, leaves room for these 30 beside the calls of runs. The task runs on the provider named `fast` unless `tasks` assigns another; see [docs/providers.md](docs/providers.md#questions-about-an-article).
 
 ## Development
 
