@@ -111,7 +111,7 @@ describe("term highlights in the article pane", () => {
     group(server, "A", "green", "campaign", "report");
     const id = seedFeedArticle(server.db, feed.id, {
       title: "Links",
-      body: "See [the report](https://example.org/x?utm_campaign=1) and [this](https://example.org/campaign).",
+      body: "See [the report](https://example.org/x?campaign=1) and [this](https://example.org/campaign).",
       at: AT,
     });
     renderApp({ server, route: `/f/${feed.id}/${id}` });
@@ -119,7 +119,7 @@ describe("term highlights in the article pane", () => {
 
     await waitFor(() => expect(colored(pane.querySelector(".article-body")!)).toEqual(["report:green"]));
     const link = within(pane).getByRole("link", { name: "the report" });
-    expect(link).toHaveAttribute("href", "https://example.org/x?utm_campaign=1");
+    expect(link).toHaveAttribute("href", "https://example.org/x?campaign=1");
     expect(link).toHaveAttribute("target", "_blank");
     expect(within(pane).getByRole("link", { name: "this" })).toHaveAttribute("href", "https://example.org/campaign");
   });
