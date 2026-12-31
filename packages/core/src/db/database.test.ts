@@ -111,6 +111,23 @@ describe("a migration that rebuilds a table", () => {
     expect(() => db.prepare("INSERT INTO child (id, parent_id) VALUES (11, 99)").run()).toThrow();
   });
 
+  it("rebuilds again after the database was put back, replacing the copy of the first time", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sn-mig-"));
+    writeFileSync(join(dir, "001_first.sql"), PARENT_AND_CHILD);
+    writeFileSync(join(dir, "002_rebuild.sql"), REBUILD);
+    const file = join(mkdtempSync(join(tmpdir(), "sn-db-")), "db.sqlite");
+    writeFileSync(`${file}.before-002`, "an older copy");
+    const first = mkdtempSync(join(tmpdir(), "sn-mig-"));
+    writeFileSync(join(first, "001_first.sql"), PARENT_AND_CHILD);
+    const db = openDatabase(file);
+    migrate(db, first);
+
+    migrate(db, dir);
+
+    const copy = openDatabase(`${file}.before-002`);
+    expect(copy.prepare("SELECT version FROM schema_migrations").all()).toEqual([{ version: 1 }]);
+  });
+
   it("copies a database file before rebuilding", () => {
     const dir = mkdtempSync(join(tmpdir(), "sn-mig-"));
     writeFileSync(join(dir, "001_first.sql"), PARENT_AND_CHILD);

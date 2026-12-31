@@ -96,10 +96,14 @@ jobs:
           path: ${{ steps.apk.outputs.file }}
           if-no-files-found: error
 
+      # release.yml works on the same release and makes it the latest one when the server package is in it, so a release
+      # made here is not marked as the latest. Either of the two may be first.
       - name: Attach the APK to the release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes ""
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false --title "$GITHUB_REF_NAME" --notes "" ||
+            gh release view "$GITHUB_REF_NAME" >/dev/null
           gh release upload "$GITHUB_REF_NAME" "${{ steps.apk.outputs.file }}" --clobber

@@ -287,6 +287,8 @@ translation:
 
 [examples/smarternews.service](examples/smarternews.service) はsystemdのユーザー単位のサービスの雛形である。macOSでは、launchdの雛形の [examples/io.github.uskanda.smarternews.plist](examples/io.github.uskanda.smarternews.plist) を使う。導入のコマンドは、どちらも先頭のコメントにある。
 
+各リリースには、ビルドなしで動くサーバーの配布物も入れる。署名を付けてあり、サーバーが自分で新しい版を取りに行ける。詳しくは [docs/releases.md](docs/releases.md)（英語）に書いてある。
+
 どちらの雛形も、Nodeを `--max-old-space-size=256 --max-semi-space-size=4` の指定で起動する。
 この2つの値は、JavaScriptが使うメモリの上限を決める。
 指定がないと、Nodeはマシンのメモリの量から上限を決める。メモリの多いマシンでは、使い終えた数百MBをサーバーが持ったままになる。
