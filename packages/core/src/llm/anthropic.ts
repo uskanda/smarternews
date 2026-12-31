@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { LlmCallError, type LlmAdapter, type LlmRequest, type LlmUsage } from "./adapter.ts";
+import { httpStatusError, LlmCallError, type LlmAdapter, type LlmRequest, type LlmUsage } from "./adapter.ts";
 import { parseJsonAnswer } from "./json.ts";
 import type { ModelPricing } from "./pricing.ts";
 
@@ -67,7 +67,7 @@ function add(total: LlmUsage, usage: Anthropic.Usage): LlmUsage {
 /** The status and the API's own words. Neither holds the key, which only ever travels in a header. */
 function describeFailure(error: unknown): Error {
   if (error instanceof Anthropic.APIError && error.status !== undefined) {
-    return new Error(`the provider answered with HTTP status ${error.status}: ${error.message.slice(0, 300)}`);
+    return httpStatusError(error.status, `the provider answered with HTTP status ${error.status}: ${error.message.slice(0, 300)}`);
   }
   return error instanceof Error ? error : new Error(String(error));
 }

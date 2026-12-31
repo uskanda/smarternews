@@ -1105,7 +1105,7 @@ The list answers `items` and `building`, `true` while a digest is being made. `l
 
 One digest adds `sections` and `articles`. A section has `categoryId`, `categoryName`, the name the category had when the digest was made, and `lines`, each with `text` and `articleIds`, the articles it is drawn from. Ids the model was not given are dropped before the digest is stored. `articles` gives `id`, `title` and `origin` of the source articles that are still stored; an id of a deleted article stays in its line and is missing from `articles`. Digests are deleted after 180 days.
 
-`POST` answers at once. It answers 202 with `{"status":"queued"}` when a digest is started, and 409 while one is being made. It answers 200 with `limit` when the day has made `digestsPerDay` calls for digests, `budget` when the provider of the task costs money and the budget period is used up, and `empty` when the period or the list holds no article; the model is not called then. Digests are never in the RSS output.
+`POST` answers at once. It answers 202 with `{"status":"queued"}` when a digest is started, and 409 while one is being made. It answers 200 with `limit` when the day has made `digestsPerDay` calls for digests, not counting those the provider refused with an HTTP status from 400 to 499, `budget` when the provider of the task costs money and the budget period is used up, and `empty` when the period or the list holds no article; the model is not called then. Digests are never in the RSS output.
 
 ## Providers
 
@@ -1113,7 +1113,7 @@ One digest adds `sections` and `articles`. A section has `categoryId`, `category
 curl -s -H "Authorization: Bearer $TOKEN" "$API/api/v1/providers"
 ```
 
-`GET /api/v1/providers` returns the configured providers (`name`, `adapter`, `model`, `webSearch`, `billable`) and the provider assigned to each task. It also returns the model calls made today for runs and proposals of selectors (`llmCallsToday`), the summaries made today (`summariesToday`), the calls made today for digests (`digestsToday`) and the limits (`llmCallsPerRun`, `llmCallsPerDay`, `summariesPerDay`, `selectorProposalsPerDay`, `digestsPerDay`). It returns no credentials. Providers are changed in `config.yaml`, not through the API.
+`GET /api/v1/providers` returns the configured providers (`name`, `adapter`, `model`, `webSearch`, `billable`) and the provider assigned to each task. It also returns the model calls made today for runs and proposals of selectors (`llmCallsToday`), the summaries made today (`summariesToday`), the calls made today for digests (`digestsToday`, without those the provider refused with an HTTP status from 400 to 499) and the limits (`llmCallsPerRun`, `llmCallsPerDay`, `summariesPerDay`, `selectorProposalsPerDay`, `digestsPerDay`). It returns no credentials. Providers are changed in `config.yaml`, not through the API.
 
 Each provider has `failing`, which is `null` while it answers. Once its latest calls, three or more, all ended without an answer, `failing` holds how many (`calls`), when the first and the last of them were made (`since`, `lastAt`) and what the last failed with (`message`, for example `the provider answered with HTTP status 401`). An answer that does not fit the schema of the task counts as an answer. `failing` lasts until the provider answers a call again; the screens show it above every page.
 

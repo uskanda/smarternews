@@ -315,7 +315,7 @@ Retries obey both limits like any other run. With two retries, a category that k
 
 Translation by the model counts towards `llmCallsPerDay`. On a day that has reached it, an article that needs the model is shown in the original, with a button to try again.
 
-Digests are counted apart as well: `digestsPerDay` (4 by default, 0 makes none) bounds the calls of one day, a second attempt after an invalid answer included. They do not count towards `llmCallsPerDay`, and the calls of runs do not count towards `digestsPerDay`. The `digest` task runs on the provider named `smart` unless `tasks` assigns another, and obeys the monthly budget like every task.
+Digests are counted apart as well: `digestsPerDay` (4 by default, 0 makes none) bounds the calls of one day, a second attempt after an invalid answer included. A call the provider refused with an HTTP status from 400 to 499, such as a key it does not accept, is not counted: the model did not run. Every other failure is counted. They do not count towards `llmCallsPerDay`, and the calls of runs do not count towards `digestsPerDay`. The `digest` task runs on the provider named `smart` unless `tasks` assigns another, and obeys the monthly budget like every task.
 
 Proposals of selectors for web feeds count towards `llmCallsPerDay` as well, and have a limit of their own: `selectorProposalsPerDay` (50 by default). The default of `llmCallsPerDay` was 300 before web feeds; it grew by these 50. On a day that has reached either limit, the candidates come from the server's own guess, and the page says so.
 

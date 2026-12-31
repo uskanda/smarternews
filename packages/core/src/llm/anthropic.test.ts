@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { LlmCallError, type LlmRequest } from "./adapter.ts";
+import { LlmCallError, LlmRejectedError, type LlmRequest } from "./adapter.ts";
 import { createAnthropicAdapter, toApiSchema } from "./anthropic.ts";
 import { resolvePricing } from "./pricing.ts";
 import { tasks } from "./tasks.ts";
@@ -202,7 +202,7 @@ describe("the Anthropic API adapter", () => {
 
     const error = (await adapter(fetchImpl).complete(request()).catch((caught: unknown) => caught)) as Error;
 
-    expect(error).toBeInstanceOf(Error);
+    expect(error).toBeInstanceOf(LlmRejectedError);
     expect(error).not.toBeInstanceOf(LlmCallError);
     expect(error.message).toMatch(/401/);
     expect(error.message).not.toContain("sk-ant-secret-key");

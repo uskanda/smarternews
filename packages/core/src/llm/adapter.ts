@@ -41,3 +41,20 @@ export class LlmCallError extends Error {
     this.usage = usage;
   }
 }
+
+/**
+ * The provider refused the request before the model ran: it answered with an HTTP status from 400 to 499, such as
+ * a key it does not accept. Nothing was used. A status of 500 or more, a time-out and a broken connection are not
+ * this: the model may have run by then.
+ */
+export class LlmRejectedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LlmRejectedError";
+  }
+}
+
+/** The failure for an HTTP status that is not a success: a refusal from 400 to 499, an ordinary failure otherwise. */
+export function httpStatusError(status: number, message: string): Error {
+  return status >= 400 && status <= 499 ? new LlmRejectedError(message) : new Error(message);
+}

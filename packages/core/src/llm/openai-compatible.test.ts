@@ -5,7 +5,7 @@ import { createOpenAiCompatibleAdapter } from "./openai-compatible.ts";
 import { z } from "zod";
 import type { TaskName } from "../api.ts";
 import { createTestDb, fakeClock } from "../testing/db.ts";
-import type { LlmAdapter } from "./adapter.ts";
+import { LlmRejectedError, type LlmAdapter } from "./adapter.ts";
 import { TaskRunner } from "./runner.ts";
 import { TASK_NAMES, tasks } from "./tasks.ts";
 
@@ -105,9 +105,19 @@ describe("the OpenAI-compatible adapter", () => {
     const adapter = createOpenAiCompatibleAdapter({ baseUrl, model: "m", apiKey: "k-secret-987", structuredOutput: "json_schema" });
 
     const error = await adapter.complete(request()).catch((caught: Error) => caught);
-    expect(error).toBeInstanceOf(Error);
+    expect(error).toBeInstanceOf(LlmRejectedError);
     expect((error as Error).message).toContain("401");
     expect((error as Error).message).not.toContain("k-secret-987");
+  });
+
+  it("does not call a failure of the server a refusal", async () => {
+    const { baseUrl } = await server(() => ({ status: 500, body: { error: { message: "overloaded" } } }));
+    const adapter = createOpenAiCompatibleAdapter({ baseUrl, model: "m", apiKey: null, structuredOutput: "json_schema" });
+
+    const error = await adapter.complete(request()).catch((caught: Error) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(LlmRejectedError);
+    expect((error as Error).message).toContain("500");
   });
 
   it("fails when the answer is not JSON", async () => {

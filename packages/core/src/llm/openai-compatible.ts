@@ -1,4 +1,4 @@
-import type { LlmAdapter } from "./adapter.ts";
+import { httpStatusError, type LlmAdapter } from "./adapter.ts";
 import { parseJsonAnswer } from "./json.ts";
 
 export interface OpenAiCompatibleOptions {
@@ -46,7 +46,7 @@ export function createOpenAiCompatibleAdapter(options: OpenAiCompatibleOptions):
       });
       if (!response.ok) {
         // The body is not quoted: some servers echo the credentials they were given.
-        throw new Error(`the provider answered with HTTP status ${response.status}`);
+        throw httpStatusError(response.status, `the provider answered with HTTP status ${response.status}`);
       }
       const completion = (await response.json()) as ChatCompletion;
       const content = completion.choices?.[0]?.message?.content;
