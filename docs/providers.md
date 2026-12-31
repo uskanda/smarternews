@@ -219,7 +219,7 @@ limits:
 
 Like `proposeSelectors`, `digest` uses the provider named `smart` when `tasks` does not assign it and there is one, and `default` otherwise. It weighs many articles at once and runs a few times a day.
 
-`limits.digestsPerDay` (4 by default) bounds the calls of one day, a second attempt after an invalid answer included. These calls do not count towards `limits.llmCallsPerDay`, so runs and digests never use up each other's allowance. 0 switches digests off. Under the `anthropic` adapter, digests also count towards the monthly budget, and none is made once it is used up.
+`limits.digestsPerDay` (4 by default) bounds the calls of one day, a second attempt after an invalid answer included. A call the provider refused with an HTTP status from 400 to 499 (a key it does not accept, a model it does not know, a rate limit) is not counted, because the model did not run and nothing was used; a status of 500 or more, a time-out, a broken connection and an unusable answer are counted, because the model may have run. The `claude-cli` adapter reports no status, so all its failures are counted. These calls do not count towards `limits.llmCallsPerDay`, so runs and digests never use up each other's allowance. 0 switches digests off. Under the `anthropic` adapter, digests also count towards the monthly budget, and none is made once it is used up.
 
 ```yaml
 tasks:

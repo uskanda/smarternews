@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TaskName } from "../api.ts";
 import { createTestDb, fakeClock } from "../testing/db.ts";
-import { LlmCallError, type LlmAdapter, type LlmRequest, type LlmUsage } from "./adapter.ts";
+import { LlmCallError, LlmRejectedError, type LlmAdapter, type LlmRequest, type LlmUsage } from "./adapter.ts";
 import { resolvePricing, type ModelPricing } from "./pricing.ts";
 import { LlmLimitError, TaskFailedError, TaskRunner, type Provider } from "./runner.ts";
 
@@ -609,6 +609,42 @@ describe("the allowance of digests", () => {
     await expect(runner.run("interpret", interpretInput, fresh())).rejects.toMatchObject({ scope: "day" });
     expect(runner.digestBlocked()).toBeNull();
     await expect(runner.run("digest", digestInput, fresh())).resolves.toEqual(answer);
+  });
+
+  it("does not count a call the provider refused towards the digests of the day", async () => {
+    const refused = () => new LlmRejectedError("the provider answered with HTTP status 401");
+    const { adapter, requests } = scripted([refused(), refused(), refused(), answer]);
+    const { runner, db } = setup({ providers: [provider("a", adapter)], limits: { llmCallsPerRun: 40, llmCallsPerDay: 300, digestsPerDay: 1 } });
+
+    for (let i = 0; i < 3; i += 1) await expect(runner.run("digest", digestInput, fresh())).rejects.toBeInstanceOf(TaskFailedError);
+    expect(db.prepare("SELECT ok, rejected FROM llm_calls ORDER BY id").all()).toEqual(Array(3).fill({ ok: 0, rejected: 1 }));
+    expect(runner.digestsToday()).toBe(0);
+    expect(runner.digestBlocked()).toBeNull();
+
+    await expect(runner.run("digest", digestInput, fresh())).resolves.toEqual(answer);
+    expect(requests).toHaveLength(4);
+    expect(runner.digestsToday()).toBe(1);
+    expect(runner.digestBlocked()).toBe("limit");
+  });
+
+  it("counts the failures in which the model may have run towards the digests of the day", async () => {
+    const { adapter } = scripted([
+      new Error("the provider answered with HTTP status 500"),
+      new LlmCallError("the answer was cut off at 100 tokens", used()),
+      "hang",
+      { executiveSummary: 1 },
+      { executiveSummary: 1 },
+    ]);
+    const { runner, db } = setup({
+      providers: [provider("a", adapter)],
+      limits: { llmCallsPerRun: 40, llmCallsPerDay: 300, digestsPerDay: 5 },
+      timeoutMs: 20,
+    });
+
+    for (let i = 0; i < 4; i += 1) await expect(runner.run("digest", digestInput, fresh())).rejects.toBeInstanceOf(TaskFailedError);
+    expect(db.prepare("SELECT count(*) AS n FROM llm_calls WHERE ok = 0 AND rejected = 0").get()).toEqual({ n: 5 });
+    expect(runner.digestsToday()).toBe(5);
+    expect(runner.digestBlocked()).toBe("limit");
   });
 
   it("allows 4 digests a day when no limit is given, and none at 0", () => {

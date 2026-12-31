@@ -6,7 +6,7 @@ import { num } from "../db/rows.ts";
 import { usageReport } from "../db/usage.ts";
 import { budgetPeriod, startOfLocalDay } from "../time.ts";
 import { anyProviderFailing, providerFailing } from "./health.ts";
-import { LlmCallError, type LlmAdapter, type LlmCompletion, type LlmUsage } from "./adapter.ts";
+import { LlmCallError, LlmRejectedError, type LlmAdapter, type LlmCompletion, type LlmUsage } from "./adapter.ts";
 import { costOf, type ModelPricing } from "./pricing.ts";
 import { TASK_NAMES, tasks, type TaskDefinition, type TaskIo } from "./tasks.ts";
 
@@ -237,9 +237,12 @@ export class TaskRunner {
     return this.#countToday(OWN_ALLOWANCE);
   }
 
-  /** Calls that made a digest since the start of the current day, a second attempt included. */
+  /**
+   * Calls for a digest since the start of the current day, a second attempt included. A call the provider refused
+   * before the model ran is left out: it used nothing, and a key that is not accepted must not use up the day.
+   */
   digestsToday(): number {
-    return this.#countToday("task = 'digest'");
+    return this.#countToday("task = 'digest' AND rejected = 0");
   }
 
   /**
@@ -351,7 +354,7 @@ export class TaskRunner {
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const usage = error instanceof LlmCallError ? error.usage : null;
-        this.#record(budget, name, provider, Date.now() - started, message, usage);
+        this.#record(budget, name, provider, Date.now() - started, message, usage, error instanceof LlmRejectedError);
         throw new TaskFailedError(name, message);
       }
       const parsed = definition.output.safeParse(completion.answer);
@@ -402,14 +405,14 @@ export class TaskRunner {
     }
   }
 
-  #record(budget: CallBudget, task: TaskName, provider: Provider, durationMs: number, error: string | null, usage: LlmUsage | null): void {
+  #record(budget: CallBudget, task: TaskName, provider: Provider, durationMs: number, error: string | null, usage: LlmUsage | null, rejected = false): void {
     const cost = provider.pricing && usage ? costOf(provider.pricing, usage) : null;
     this.#options.db
       .prepare(
         `INSERT INTO llm_calls (run_id, task, provider, duration_ms, ok, error, created_at,
                                 input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, web_searches, cost_usd, billable,
-                                purpose)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                purpose, rejected)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         budget.runId,
@@ -427,6 +430,7 @@ export class TaskRunner {
         cost,
         provider.pricing ? 1 : 0,
         budget.purpose ?? null,
+        rejected ? 1 : 0,
       );
   }
 }
