@@ -1,0 +1,136 @@
+# Publishes each version tag on main as a release that a host can pull and install on its own (docs/releases.md).
+# Nothing reaches into the host: the host looks for a newer release, checks the signature and swaps it in.
+#
+# It adds four assets to the release of the tag, beside the APK of android.yml:
+#   VERSION                    one line: "<serial> <commit sha> <tag>"; the serial only grows
+#   smarternews-server.tar.gz  the server, made by scripts/package-server.sh
+#   SHA256SUMS                 checksums of the two files above
+#   SHA256SUMS.sig             ssh-keygen -Y sign of SHA256SUMS, namespace "pull-deploy"
+#
+# Signing needs the secret DEPLOY_SIGNING_KEY (an ed25519 private key in OpenSSH format) in the environment "release",
+# whose deployment rule should allow the tag pattern v* only, so that no branch's workflow can sign.
+name: release
+
+on:
+  push:
+    tags: ["v[0-9][0-9].[0-9][0-9].*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  ASSET: smarternews-server.tar.gz
+
+jobs:
+  on-main:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tag points at a commit on main
+        run: |
+          if ! [[ "$GITHUB_REF_NAME" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::a release tag may only use letters, digits, '.', '_' and '-'"; exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::$GITHUB_REF_NAME is not on main"; exit 1
+          fi
+      # The database only moves forward, so hosts must never be led to an older commit: not by a tag on one, and not by
+      # running the workflow of an older tag again.
+      - name: The latest release is not newer than this commit
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/VERSION"
+          status=$(curl -sSL -o latest-version -w '%{http_code}' --retry 3 "$url")
+          case "$status" in
+            200) ;;
+            404) echo "no release with a server package yet"; exit 0 ;;
+            *) echo "::error::cannot read the latest release: HTTP $status"; exit 1 ;;
+          esac
+          read -r _ latest _ < latest-version
+          if ! git merge-base --is-ancestor "$latest" "$GITHUB_SHA"; then
+            echo "::error::the latest release is at $latest, which $GITHUB_REF_NAME does not contain"; exit 1
+          fi
+
+  verify:
+    needs: on-main
+    uses: ./.github/workflows/verify.yml
+
+  build:
+    needs: verify
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: scripts/package-server.sh "${GITHUB_REF_NAME#v}" "$ASSET"
+      - run: scripts/smoke-server-package.sh "$ASSET" "${GITHUB_REF_NAME#v}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-package
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-package
+      - name: Version and checksums
+        env:
+          SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          echo "$GITHUB_RUN_NUMBER $SHA $GITHUB_REF_NAME" > VERSION
+          sha256sum VERSION "$ASSET" > SHA256SUMS
+          cat VERSION SHA256SUMS
+      - name: Sign
+        env:
+          DEPLOY_SIGNING_KEY: ${{ secrets.DEPLOY_SIGNING_KEY }}
+        run: |
+          if [ -z "$DEPLOY_SIGNING_KEY" ]; then echo "::error::DEPLOY_SIGNING_KEY is not set in the release environment"; exit 1; fi
+          umask 077
+          key="$RUNNER_TEMP/deploy_key"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$DEPLOY_SIGNING_KEY" > "$key"
+          ssh-keygen -Y sign -f "$key" -n pull-deploy SHA256SUMS
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ env.ASSET }}
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        # android.yml may have made the release already, or make it at the same moment. The release becomes the latest
+        # one only once every asset is there: a host reads VERSION of the latest release first.
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false --title "$GITHUB_REF_NAME" --notes "" ||
+            gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" --clobber "$ASSET" SHA256SUMS SHA256SUMS.sig VERSION
+          # A re-run of the last job alone skips the check of on-main, so compare the serials once more.
+          latest=$(curl -fsSL --retry 3 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/VERSION" | cut -d' ' -f1 || true)
+          if [ "${latest:-0}" -gt "$GITHUB_RUN_NUMBER" ]; then
+            echo "::error::a newer release (serial $latest) is the latest one already"; exit 1
+          fi
+          gh release edit "$GITHUB_REF_NAME" --latest

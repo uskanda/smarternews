@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { candidateHost } from "../fetch/url.ts";
@@ -77,7 +77,12 @@ function record(db: Database, version: number): void {
 function rebuild(db: Database, sql: string, version: number, name: string, copyFirst: boolean): void {
   const file = db.location();
   // A copy to go back to, taken before the first statement. In-memory databases have no file.
-  if (file && copyFirst) db.exec(`VACUUM INTO '${`${file}.before-${String(version).padStart(3, "0")}`.replaceAll("'", "''")}'`);
+  if (file && copyFirst) {
+    const copy = `${file}.before-${String(version).padStart(3, "0")}`;
+    // One is there when the database was put back after an earlier upgrade. SQLite would refuse to write over it.
+    rmSync(copy, { force: true });
+    db.exec(`VACUUM INTO '${copy.replaceAll("'", "''")}'`);
+  }
   db.exec("PRAGMA foreign_keys = OFF");
   try {
     transaction(db, () => {
