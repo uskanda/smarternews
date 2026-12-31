@@ -91,19 +91,28 @@ describe("pressing a row for long", () => {
   });
 });
 
-// The undo is offered for ten seconds. The test watches the timers that are set and runs that one by hand,
-// while every other timer, and the socket to the server, stays real.
-let timeouts: jest.SpyInstance<ReturnType<typeof setTimeout>, Parameters<typeof setTimeout>>;
+// The undo is offered for ten seconds. The test notes the timers that are set and runs that one by hand,
+// while every other timer, and the socket to the server, stays real. `jest.spyOn` would not do: the testing library
+// takes a mocked `setTimeout` for fake timers, and then its waits pass at once instead of waiting for the server.
 const LONG = 5_000;
-const toastDelays = () => timeouts.mock.calls.map(([, delay]) => delay).filter((delay) => typeof delay === "number" && delay >= LONG);
-const runToastTimers = () =>
-  timeouts.mock.calls.filter(([, delay]) => typeof delay === "number" && delay >= LONG && delay < 60_000).forEach(([callback]) => (callback as () => void)());
+const realSetTimeout = globalThis.setTimeout;
+let timeouts: Array<{ callback: () => void; delay: number }> = [];
+function noteTimeouts(): void {
+  timeouts = [];
+  const noting = (callback: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+    if (typeof delay === "number" && delay >= LONG) timeouts.push({ callback: () => callback(...args), delay });
+    return realSetTimeout(callback, delay, ...args);
+  };
+  globalThis.setTimeout = Object.assign(noting, realSetTimeout) as unknown as typeof setTimeout;
+}
+const toastDelays = () => timeouts.map(({ delay }) => delay);
+const runToastTimers = () => timeouts.filter(({ delay }) => delay < 60_000).forEach(({ callback }) => callback());
 
 describe("marking everything as read", () => {
-  beforeEach(() => {
-    timeouts = jest.spyOn(globalThis, "setTimeout");
+  beforeEach(noteTimeouts);
+  afterEach(() => {
+    globalThis.setTimeout = realSetTimeout;
   });
-  afterEach(() => timeouts.mockRestore());
 
   it("marks what the list showed, but not an article that arrived after the list was loaded", async () => {
     const server = await makeServer();
