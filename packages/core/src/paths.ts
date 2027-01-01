@@ -7,6 +7,7 @@ export interface Paths {
   dbFile: string;
   apiTokenFile: string;
   feedTokenFile: string;
+  digestTokenFile: string;
   /** The key that signs the URLs of relayed images. Data, not configuration: deleting it only makes new URLs. */
   imageKeyFile: string;
   /** The relayed images kept on disk. */
@@ -26,6 +27,7 @@ export function resolvePaths(env: Record<string, string | undefined>, home: stri
     dbFile: join(dataDir, "db.sqlite"),
     apiTokenFile: join(configDir, "api-token"),
     feedTokenFile: join(configDir, "feed-token"),
+    digestTokenFile: join(configDir, "digest-token"),
     imageKeyFile: join(dataDir, "image-proxy.key"),
     imageCacheDir: join(dataDir, "image-cache"),
   };

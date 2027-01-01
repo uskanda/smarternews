@@ -190,6 +190,7 @@ export function createRuntime(options: { env: Record<string, string | undefined>
 
   const api = ensureToken(paths.apiTokenFile);
   const feed = ensureToken(paths.feedTokenFile);
+  const digest = ensureToken(paths.digestTokenFile);
   // In the data directory, apart from the tokens: it is made by the server and never written by a person.
   const imageKey = ensureKey(paths.imageKeyFile);
   const app = createApp({
@@ -206,7 +207,7 @@ export function createRuntime(options: { env: Record<string, string | undefined>
     trials,
     webhooks,
     images: { key: imageKey.key, proxy: imageProxy },
-    tokens: { api: api.token, feed: feed.token },
+    tokens: { api: api.token, feed: feed.token, digest: digest.token },
     version,
     newsEngines: config.newsSearch.engines,
     webDir: join(import.meta.dirname, "../../web/dist"),
@@ -224,7 +225,7 @@ export function createRuntime(options: { env: Record<string, string | undefined>
     digests,
     webhooks,
     app,
-    newTokenFiles: [...(api.created ? [paths.apiTokenFile] : []), ...(feed.created ? [paths.feedTokenFile] : [])],
+    newTokenFiles: [...(api.created ? [paths.apiTokenFile] : []), ...(feed.created ? [paths.feedTokenFile] : []), ...(digest.created ? [paths.digestTokenFile] : [])],
     newKeyFiles: imageKey.created ? [paths.imageKeyFile] : [],
     recover() {
       // A waiting run older than the time a missed schedule is made up for is not started any more.

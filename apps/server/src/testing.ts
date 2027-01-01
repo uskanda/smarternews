@@ -29,6 +29,7 @@ import { TopicTrials } from "./topic-trials.ts";
 
 export const API_TOKEN = "test-api-token-0123456789";
 export const FEED_TOKEN = "test-feed-token-0123456789";
+export const DIGEST_TOKEN = "test-digest-token-0123456789";
 /** The key that signs the image URLs of every test server. */
 export const IMAGE_KEY = new Uint8Array(32).fill(0x5a);
 
@@ -177,7 +178,7 @@ export function testServer(
     digests,
     trials,
     images,
-    tokens: { api: API_TOKEN, feed: FEED_TOKEN },
+    tokens: { api: API_TOKEN, feed: FEED_TOKEN, digest: DIGEST_TOKEN },
     version: "9.9.9",
   });
 

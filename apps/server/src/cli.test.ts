@@ -34,6 +34,18 @@ describe("smarternews token", () => {
     const { run } = sandbox();
     expect((await run("token", "feed")).out).not.toBe((await run("token", "api")).out);
   });
+
+  it("prints the digest token from a file of its own, apart from the other two", async () => {
+    const { env, run } = sandbox();
+    const digest = await run("token", "digest");
+    const path = join(env.SMARTERNEWS_CONFIG_DIR, "digest-token");
+    expect(digest.code).toBe(0);
+    expect(digest.out.trim()).toBe(readFileSync(path, "utf8").trim());
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(digest.out).not.toBe((await run("token", "api")).out);
+    expect(digest.out).not.toBe((await run("token", "feed")).out);
+    expect((await run("token", "other")).code).toBe(2);
+  });
 });
 
 describe("smarternews opml-import and opml-export", () => {

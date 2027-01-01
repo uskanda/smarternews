@@ -21,6 +21,8 @@ A request without the right token gets status 401. Two operations need no token:
 
 RSS feeds use a separate, read-only token in the query string. The API rejects that token, and the feeds reject the API token.
 
+One path outside `/api/v1`, `GET /digests/latest.json`, hands the latest digest to another program, such as a dashboard. It has a third token, which opens that path and nothing else (see [The latest digest for another program](#the-latest-digest-for-another-program)).
+
 ## Health
 
 ```bash
@@ -1108,6 +1110,21 @@ One digest adds `executiveLinks`, `sections` and `articles`. A section has `cate
 `executiveSummary` is plain text of at most about 2,400 characters, with one paragraph for each category and an empty line between paragraphs. A section has about nine lines. Where the summary or a line speaks of an article, `executiveLinks` and the line's `links` say where: each entry has `start`, `end` and `articleId`, and the words run from `start` up to `end`, not including it, counted in UTF-16 code units as the indices of a JavaScript string are. The links of one text do not overlap. An article a line links to is also among its `articleIds`. A digest made before links were kept has none.
 
 `POST` answers at once. It answers 202 with `{"status":"queued"}` when a digest is started, and 409 while one is being made. It answers 200 with `limit` when the day has made `digestsPerDay` calls for digests, not counting those the provider refused with an HTTP status from 400 to 499, `budget` when the provider of the task costs money and the budget period is used up, and `empty` when the period or the list holds no article; the model is not called then. Digests are never in the RSS output.
+
+### The latest digest for another program
+
+`GET /digests/latest.json` answers the newest digest of a period, for a program that only shows it, such as a dashboard. It is outside `/api/v1` and has a token of its own, sent as a bearer token:
+
+```bash
+DIGEST_TOKEN=$(node apps/server/src/main.ts token digest)
+curl -s -H "Authorization: Bearer $DIGEST_TOKEN" "$API/digests/latest.json"
+```
+
+The digest token is kept in `digest-token` in the configuration directory, made at the first start like the other two. It opens this path and nothing else: the API and the RSS feeds reject it, and this path rejects the API token, the feed token and a token in the query string with status 401. So a program that holds it can read the latest digest and cannot read articles, change settings or make a digest.
+
+The answer has the shape of `GET /api/v1/digests/:id`, with `lastFailure` as the list has it: the latest attempt that failed with no digest made since, or `null`. A digest of a list is never answered, however new. Status 404 answers while no digest of a period is stored. Reading here is not a reader opening the digest: `openedAt` is not set. No model is called, and the answer holds the titles of the source articles and no article content. It is sent with `Cache-Control: no-store`.
+
+A link of the digest names an article by `articleId`; the web app shows that article at `/all/<articleId>`, and the digest itself at `/digests/<id>`.
 
 ## Providers
 
