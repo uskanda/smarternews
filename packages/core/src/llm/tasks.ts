@@ -529,10 +529,15 @@ const proposeSelectors: TaskDefinition<ProposeSelectorsInput, ProposeSelectorsOu
 
 // ---- digest ------------------------------------------------------------------------------------
 
-export const EXECUTIVE_SUMMARY_MAX_CHARS = 800;
-/** The schema takes lines a little longer and more of them than the prompt asks for: a slightly long answer is no reason to ask again. */
-const DIGEST_LINE_MAX_CHARS = 200;
-const DIGEST_LINES_MAX = 5;
+/** What the prompt asks of the executive summary, counted without the marks of links. */
+export const EXECUTIVE_SUMMARY_MAX_CHARS = 2400;
+/**
+ * The schema takes text a little longer and more lines than the prompt asks for: a slightly long answer is no
+ * reason to ask again. Its counts include the marks of links, `[words](id)`, which the prompt's do not.
+ */
+const EXECUTIVE_SUMMARY_RAW_MAX_CHARS = 4000;
+const DIGEST_LINE_MAX_CHARS = 400;
+const DIGEST_LINES_MAX = 15;
 
 export interface DigestInput {
   outputLanguage: string;
@@ -562,7 +567,7 @@ export interface DigestInput {
 }
 
 const digestOutput = z.object({
-  executiveSummary: z.string().trim().min(1).max(EXECUTIVE_SUMMARY_MAX_CHARS),
+  executiveSummary: z.string().trim().min(1).max(EXECUTIVE_SUMMARY_RAW_MAX_CHARS),
   sections: z.array(
     z.object({
       categoryId: z.number().int(),
@@ -597,10 +602,12 @@ const digest: TaskDefinition<DigestInput, DigestOutput> = {
       "- State only what the articles say. Add no background, no opinion and nothing you know from elsewhere.",
       "- Use a neutral, plain register (in Japanese, the です・ます style). No greetings and no praise.",
       "- Choose what matters most. Prefer generated articles of importance 4 and 5. Judge the importance of feed articles yourself, by the reader's interests and by how many articles report the same thing.",
-      `- executiveSummary: plain prose over every article, without Markdown, headings or lists, at most ${EXECUTIVE_SUMMARY_MAX_CHARS} characters.`,
+      "- Tell of many articles, not only the few at the top: a reader with dozens of articles wants most of what is worth knowing named, each briefly.",
+      "- Links: wherever the executiveSummary or a line speaks of an article, wrap the words that say what it reports in [words](id), with the id of that article from the list above, for example [a fix was released](12). Wrap a short phrase, not a whole sentence. Link an article at most once in the executiveSummary and at most once in a line. Never invent an id, and use no other Markdown.",
+      `- executiveSummary: plain prose over every article, without headings or lists, at most ${EXECUTIVE_SUMMARY_MAX_CHARS} characters not counting the marks of links. Write one paragraph for each category that has something worth telling, in the order of the categories, and put an empty line between paragraphs. Never put two categories in one paragraph. Do not open a paragraph with the category's name as a label. What the articles without a category say comes in a last paragraph of its own.`,
       "- sections: one section for each category that has something worth telling, in the order of the categories, using only the categoryId values listed above, each at most once. A category with nothing worth telling has no section.",
-      "- Each section has about three lines, each one sentence of about 100 characters, on the most important articles of that category.",
-      "- articleIds: the ids of the articles a line is drawn from, taken from the list above. Never invent an id.",
+      "- Each section has about nine lines, each one sentence of about 100 characters not counting the marks of links, on the most important articles of that category, the most important first. A category with fewer articles worth telling has fewer lines: never pad.",
+      "- articleIds: the ids of the articles a line is drawn from, taken from the list above, with those the line links to among them. Never invent an id.",
       "- Articles whose categoryId is null belong to no category: use them in the executiveSummary only.",
     ]
       .filter((line) => line.length > 0)

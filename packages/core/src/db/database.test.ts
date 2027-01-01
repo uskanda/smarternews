@@ -1749,3 +1749,24 @@ describe("the migration to the entry of digests", () => {
     expect(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('list_views', 'list_views_target', 'list_views_new')").get()).toEqual({ n: 2 });
   });
 });
+
+describe("the migration to the links of digests", () => {
+  const SHIPPED = join(import.meta.dirname, "migrations");
+  const MIGRATION = "051_digest_links.sql";
+
+  it("gives the digests already there no links", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sn-mig-"));
+    for (const name of readdirSync(SHIPPED).filter((file) => file < MIGRATION)) copyFileSync(join(SHIPPED, name), join(dir, name));
+    const db = openDatabase(":memory:");
+    migrate(db, dir);
+    db.prepare(
+      `INSERT INTO digests (period_start, period_end, created_at, trigger, executive_summary, article_count)
+       VALUES ('2026-02-28T19:00:00.000Z', '2026-03-01T07:00:00.000Z', '2026-03-01T07:00:00.000Z', 'manual', 'Summary.', 1)`,
+    ).run();
+
+    copyFileSync(join(SHIPPED, MIGRATION), join(dir, MIGRATION));
+    migrate(db, dir);
+
+    expect(db.prepare("SELECT executive_summary, executive_links FROM digests").get()).toEqual({ executive_summary: "Summary.", executive_links: "[]" });
+  });
+});

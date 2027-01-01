@@ -5,6 +5,7 @@ export * from "./attention.ts";
 export * from "./api.ts";
 export * from "./attachments.ts";
 export * from "./connect.ts";
+export * from "./digest.ts";
 export * from "./events.ts";
 export * from "./feed-state.ts";
 export * from "./full-content.ts";

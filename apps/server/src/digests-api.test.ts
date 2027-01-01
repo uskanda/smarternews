@@ -43,7 +43,8 @@ describe("the digests API", () => {
     expect((await s.get("/api/v1/digests?limit=201")).status).toBe(400);
 
     const digest = await (await s.get(`/api/v1/digests/${list.items[0].id}`)).json();
-    expect(digest.sections).toEqual([{ categoryId: security.id, categoryName: "Security", lines: [{ text: `On ${security.id}.`, articleIds: [gone, kept].sort((a, b) => b - a) }] }]);
+    expect(digest.sections).toEqual([{ categoryId: security.id, categoryName: "Security", lines: [{ text: `On ${security.id}.`, articleIds: [gone, kept].sort((a, b) => b - a), links: [] }] }]);
+    expect(digest.executiveLinks).toEqual([]);
     expect(digest.articles).toEqual([{ id: kept, title: "Kept", origin: "generated" }]);
     expect((await s.get("/api/v1/digests/999")).status).toBe(404);
   });

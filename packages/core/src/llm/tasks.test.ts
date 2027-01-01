@@ -407,11 +407,21 @@ describe("the digest task", () => {
     expect(count(prompt, "<material>")).toBe(3);
   });
 
-  it("takes an executive summary of up to 800 characters and up to five lines a section", () => {
-    const ok = { executiveSummary: "x".repeat(800), sections: [{ categoryId: 1, lines: [line([10]), line([]), line([99])] }] };
+  it("asks for a paragraph for each category, for links where the text speaks of an article, and for about nine lines a section", () => {
+    const { prompt } = tasks.digest.build(digestInput);
+    expect(prompt).toContain("one paragraph for each category");
+    expect(prompt).toContain("an empty line between paragraphs");
+    expect(prompt).toContain("[words](id)");
+    expect(prompt).toContain("at most 2400 characters");
+    expect(prompt).toContain("about nine lines");
+  });
+
+  it("takes an executive summary of up to 4000 characters with its marks, and up to fifteen lines a section", () => {
+    const ok = { executiveSummary: "x".repeat(4000), sections: [{ categoryId: 1, lines: [line([10]), line([]), line([99])] }] };
     expect(tasks.digest.output.safeParse(ok).success).toBe(true);
-    expect(tasks.digest.output.safeParse({ ...ok, executiveSummary: "x".repeat(801) }).success).toBe(false);
-    expect(tasks.digest.output.safeParse({ ...ok, sections: [{ categoryId: 1, lines: Array.from({ length: 6 }, () => line([10])) }] }).success).toBe(false);
+    expect(tasks.digest.output.safeParse({ ...ok, executiveSummary: "x".repeat(4001) }).success).toBe(false);
+    expect(tasks.digest.output.safeParse({ ...ok, sections: [{ categoryId: 1, lines: Array.from({ length: 15 }, () => line([10])) }] }).success).toBe(true);
+    expect(tasks.digest.output.safeParse({ ...ok, sections: [{ categoryId: 1, lines: Array.from({ length: 16 }, () => line([10])) }] }).success).toBe(false);
   });
 
   it("refuses a section for a category that is not listed, and two sections for one category", () => {

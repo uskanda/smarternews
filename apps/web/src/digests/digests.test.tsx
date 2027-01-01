@@ -122,6 +122,45 @@ describe("the digests page", () => {
     expect(await screen.findByRole("heading", { name: "Evening story" })).toBeInTheDocument();
   });
 
+  it("links the words that speak of an article to it, in the summary and in a line, and sets each category in a paragraph", async () => {
+    const server = makeServer("2026-03-01T06:00:00.000Z", {
+      digest: (request) => {
+        const articles = materialLines<{ id: number; categoryId: number; title: string }>(request.prompt, 1);
+        const first = articles.find((article) => article.title === "Fix story");
+        const second = articles.find((article) => article.title === "Tool story");
+        return {
+          executiveSummary: `A [fix was released](${first!.id}) today.\n\nThe [build tool](${second!.id}) got faster.`,
+          sections: [{ categoryId: first!.categoryId, lines: [{ text: `Update soon: [the fix](${first!.id}) is out.`, articleIds: [first!.id] }] }],
+        };
+      },
+    });
+    const security = server.category("Security");
+    const tools = server.category("Tools");
+    const fix = server.article(security.id, { title: "Fix story" });
+    const tool = server.article(tools.id, { title: "Tool story" });
+    server.clock.set("2026-03-01T07:00:00.000Z");
+    await build(server);
+    server.db.prepare("DELETE FROM articles WHERE id = ?").run(tool);
+    const { user, path } = renderApp({ server, route: "/digests" });
+
+    const summary = await within(await screen.findByRole("region", { name: "ダイジェスト" })).findByText(/today\.$/);
+    // One paragraph for each category, without the marks.
+    expect(summary.tagName).toBe("P");
+    expect(summary).toHaveTextContent("A fix was released today.");
+    const second = within(page()).getByText("The build tool got faster.");
+    expect(second.tagName).toBe("P");
+    expect(second).not.toBe(summary);
+    // The words of a link to a deleted article are plain text.
+    expect(within(page()).queryByRole("link", { name: "build tool" })).not.toBeInTheDocument();
+    // A source the line links to in its text is not listed again below it.
+    expect(within(page()).getByRole("link", { name: "the fix" })).toBeInTheDocument();
+    expect(within(page()).queryByRole("link", { name: "Fix story" })).not.toBeInTheDocument();
+
+    await user.click(within(page()).getByRole("link", { name: "fix was released" }));
+
+    expect(path()).toBe(`/all/${fix}`);
+  });
+
   /** Scrolls a region as the reader would. */
   function scroll(region: HTMLElement, top: number) {
     region.scrollTop = top;

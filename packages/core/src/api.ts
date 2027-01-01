@@ -1966,8 +1966,22 @@ export const digestTargetSchema = z.object({
 });
 export type DigestTarget = z.infer<typeof digestTargetSchema>;
 
-/** One line of a category section, with the ids of the articles it is drawn from. */
-export const digestLineSchema = z.object({ text: z.string(), articleIds: z.array(z.number().int()) });
+/**
+ * Words of a digest's text that speak of one article: from `start` up to `end`, not including it, counted in
+ * UTF-16 code units as the indices of a JavaScript string are. The links of one text do not overlap.
+ */
+export const digestLinkSchema = z.object({ start: z.number().int().min(0), end: z.number().int().min(0), articleId: z.number().int() });
+export type DigestLink = z.infer<typeof digestLinkSchema>;
+
+/**
+ * One line of a category section, with the ids of the articles it is drawn from, and where its text speaks of
+ * them. A line made before links were kept, or by a server that keeps none, has no links.
+ */
+export const digestLineSchema = z.object({
+  text: z.string(),
+  articleIds: z.array(z.number().int()),
+  links: z.array(digestLinkSchema).default([]),
+});
 export type DigestLine = z.infer<typeof digestLineSchema>;
 
 /** The lines on one category. The name is the category's when the digest was made. */
@@ -1977,6 +1991,8 @@ export const digestSectionSchema = z.object({
   lines: z.array(digestLineSchema),
 });
 export type DigestSection = z.infer<typeof digestSectionSchema>;
+/** A section as it may be handed over to be stored: its lines may leave their links out. */
+export type DigestSectionInput = z.input<typeof digestSectionSchema>;
 
 export const digestSummarySchema = z.object({
   id: z.number().int(),
@@ -1986,6 +2002,7 @@ export const digestSummarySchema = z.object({
   trigger: digestTriggerSchema,
   /** How many articles the model was given. */
   articleCount: z.number().int(),
+  /** Plain text, one paragraph for each category, with a blank line between paragraphs. */
   executiveSummary: z.string(),
   /**
    * The list a digest of the trigger `list` was made of; null for a digest of a period. The period of a list
@@ -1998,8 +2015,13 @@ export const digestSummarySchema = z.object({
 export type DigestSummary = z.infer<typeof digestSummarySchema>;
 
 export const digestSchema = digestSummarySchema.extend({
+  /** Where the executive summary speaks of an article. Empty for a digest made before links were kept. */
+  executiveLinks: z.array(digestLinkSchema).default([]),
   sections: z.array(digestSectionSchema),
-  /** The source articles that are still stored. An id of a line that is missing here belongs to a deleted article. */
+  /**
+   * The source articles that are still stored: those of the lines and those the executive summary links to. An
+   * id that is missing here belongs to a deleted article.
+   */
   articles: z.array(z.object({ id: z.number().int(), title: z.string(), origin: originSchema })),
 });
 export type Digest = z.infer<typeof digestSchema>;
