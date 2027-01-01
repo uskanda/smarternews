@@ -1,6 +1,6 @@
 // Storing digests, and gathering the articles a digest is made from. Digests have a table of their own: no
 // question about the articles table has to tell them apart from generated articles.
-import type { Digest, DigestSection, DigestSummary, DigestTarget, DigestTargetRequest, DigestTrigger } from "../api.ts";
+import type { Digest, DigestLink, DigestSection, DigestSectionInput, DigestSummary, DigestTarget, DigestTargetRequest, DigestTrigger } from "../api.ts";
 import { DomainError, notFound } from "../errors.ts";
 import { hiddenByFilters, hiddenDuplicate, listArticles, markPeriodArticlesRead, searchArticles } from "./articles.ts";
 import type { Database } from "./database.ts";
@@ -44,8 +44,18 @@ export function listDigests(db: Database, options: { limit?: number; kind?: "per
 export function getDigest(db: Database, id: number): Digest {
   const row = db.prepare("SELECT * FROM digests WHERE id = ?").get(id);
   if (!row) throw notFound("digest", String(id));
-  const sections = json<DigestSection[]>(row.sections);
-  const ids = [...new Set(sections.flatMap((section) => section.lines.flatMap((line) => line.articleIds)))];
+  // A digest stored before links were kept has lines without them.
+  const sections: DigestSection[] = json<DigestSectionInput[]>(row.sections).map((section) => ({
+    ...section,
+    lines: section.lines.map((line) => ({ ...line, links: line.links ?? [] })),
+  }));
+  const executiveLinks = json<DigestLink[]>(row.executive_links);
+  const ids = [
+    ...new Set([
+      ...executiveLinks.map((link) => link.articleId),
+      ...sections.flatMap((section) => section.lines.flatMap((line) => [...line.articleIds, ...line.links.map((link) => link.articleId)])),
+    ]),
+  ];
   const articles = db
     .prepare("SELECT id, title, translated_title, origin FROM articles WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id")
     .all(JSON.stringify(ids))
@@ -54,7 +64,7 @@ export function getDigest(db: Database, id: number): Digest {
       title: strOrNull(article.translated_title) ?? str(article.title),
       origin: str(article.origin) as "generated" | "feed",
     }));
-  return { ...toSummary(row), sections, articles };
+  return { ...toSummary(row), executiveLinks, sections, articles };
 }
 
 /**
@@ -92,7 +102,9 @@ export function saveDigest(
     trigger: DigestTrigger;
     slot: string | null;
     executiveSummary: string;
-    sections: DigestSection[];
+    /** Where the executive summary speaks of an article. */
+    executiveLinks?: DigestLink[];
+    sections: DigestSectionInput[];
     articleCount: number;
     /** The list the digest was made of; null for a digest of a period. */
     target: DigestTarget | null;
@@ -100,8 +112,8 @@ export function saveDigest(
 ): number {
   const result = db
     .prepare(
-      `INSERT INTO digests (period_start, period_end, created_at, trigger, slot, executive_summary, sections, article_count, target)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO digests (period_start, period_end, created_at, trigger, slot, executive_summary, executive_links, sections, article_count, target)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       digest.periodStart,
@@ -110,6 +122,7 @@ export function saveDigest(
       digest.trigger,
       digest.slot,
       digest.executiveSummary,
+      JSON.stringify(digest.executiveLinks ?? []),
       JSON.stringify(digest.sections),
       digest.articleCount,
       digest.target === null ? null : JSON.stringify(digest.target),

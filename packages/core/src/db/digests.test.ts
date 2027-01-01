@@ -182,6 +182,23 @@ describe("stored digests", () => {
     expect(() => getDigest(db, 12345)).toThrow(expect.objectContaining({ code: "not_found" }));
   });
 
+  it("keep where the text speaks of an article, and give a line stored without links none", () => {
+    const db = createTestDb();
+    const category = createCategory(db, { name: "Tech", kind: "news" }, clock);
+    const linked = generated(db, category.id, { title: "Linked" });
+    const id = store(db, NOW, {
+      executiveSummary: "A fix was released.",
+      executiveLinks: [{ start: 2, end: 5, articleId: linked }],
+      sections: [{ categoryId: category.id, categoryName: "Tech", lines: [{ text: "One.", articleIds: [] }] }],
+    });
+
+    const digest = getDigest(db, id);
+    expect(digest.executiveLinks).toEqual([{ start: 2, end: 5, articleId: linked }]);
+    expect(digest.sections[0]!.lines).toEqual([{ text: "One.", articleIds: [], links: [] }]);
+    // An article only the executive summary links to is among the stored articles.
+    expect(digest.articles).toEqual([{ id: linked, title: "Linked", origin: "generated" }]);
+  });
+
   it("keep the target of a list digest, and the digests of a period can be listed alone", () => {
     const db = createTestDb();
     const morning = store(db, "2026-02-28T19:00:00.000Z");

@@ -77,6 +77,31 @@ describe("makeDigest", () => {
     expect(digest).toMatchObject({ trigger: "manual", articleCount: 3, executiveSummary: "What happened." });
   });
 
+  it("takes the marks of links out of the text, and keeps where the words are for the articles it was given", async () => {
+    const a = { id: 0 };
+    const b = { id: 0 };
+    const s = setup({
+      handler: () => ({
+        executiveSummary: `[A fix](${a.id}) was released.\n\nThe [build tool](${b.id}) got faster, says [nobody](9999).`,
+        sections: [{ categoryId: s.first, lines: [{ text: `Update soon: [a fix](${a.id}) is out.`, articleIds: [] }] }],
+      }),
+    });
+    a.id = generated(s.db, s.first, "2026-03-01T05:00:00.000Z", 5);
+    b.id = generated(s.db, s.second, "2026-03-01T05:00:00.000Z");
+
+    const outcome = await makeDigest(s.deps, { trigger: "manual", slot: null });
+
+    const digest = getDigest(s.db, (outcome as { id: number }).id);
+    expect(digest.executiveSummary).toBe("A fix was released.\n\nThe build tool got faster, says nobody.");
+    expect(digest.executiveLinks).toEqual([
+      { start: 0, end: 5, articleId: a.id },
+      { start: 25, end: 35, articleId: b.id },
+    ]);
+    // An article the text links to is a source of the line, and the executive summary's are stored articles too.
+    expect(digest.sections[0]!.lines).toEqual([{ text: "Update soon: a fix is out.", articleIds: [a.id], links: [{ start: 13, end: 18, articleId: a.id }] }]);
+    expect(digest.articles.map((article) => article.id)).toEqual([a.id, b.id]);
+  });
+
   it("gives feed articles of a feed without a category to the executive summary only", async () => {
     const s = setup();
     const loose = seedFeedArticle(s.db, seedFeed(s.db), { at: "2026-03-01T05:00:00.000Z", storedAt: "2026-03-01T05:00:00.000Z" });

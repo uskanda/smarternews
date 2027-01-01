@@ -1,4 +1,4 @@
-import { dayKey, digestFailureLabel, formatClock, formatFull } from "@smarternews/client";
+import { dayKey, digestFailureLabel, digestParagraphs, formatClock, formatFull, type DigestSpan } from "@smarternews/client";
 import type { Digest, DigestSummary, DigestTarget } from "@smarternews/core/api";
 import { DrawerActions } from "@react-navigation/native";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useDigest, useDigests, useTimeZone } from "../api/queries";
-import { useTheme } from "../theme/theme";
+import { useTheme, type TypeRole } from "../theme/theme";
 import { ErrorNotice, IconButton, Loading, Notice } from "../ui/controls";
 import { ScreenHeader } from "../ui/ScreenHeader";
 import { Txt } from "../ui/Txt";
@@ -46,42 +46,73 @@ function LinkRow({ label, selected, onPress, children }: { label: string; select
   );
 }
 
+/** A row of spans inside a text: plain text, and the words that speak of an article, which open it when pressed. */
+function spanNodes(spans: DigestSpan[], variant: TypeRole, onOpenArticle: (id: number) => void): ReactNode[] {
+  return spans.map((span, index) => {
+    const { articleId } = span;
+    return articleId === null ? (
+      span.text
+    ) : (
+      <Txt
+        key={index}
+        variant={variant}
+        color="primary"
+        accessibilityRole="link"
+        onPress={() => onOpenArticle(articleId)}
+        style={{ textDecorationLine: "underline" }}
+      >
+        {span.text}
+      </Txt>
+    );
+  });
+}
+
 function DigestBody({ digest, timeZone, onOpenArticle }: { digest: Digest; timeZone: string; onOpenArticle: (id: number) => void }) {
   const theme = useTheme();
-  // A line names its sources by id; an article deleted since has no title and is left out.
+  // A line names its sources by id; an article deleted since has no title, is not linked and is left out.
   const titles = new Map(digest.articles.map((article) => [article.id, article.title]));
+  const stored = (id: number) => titles.has(id);
   return (
     <View style={{ gap: theme.spacing.lg, paddingVertical: theme.spacing.lg }}>
-      <View style={{ gap: theme.spacing.sm, paddingHorizontal: theme.spacing.lg }}>
+      <View style={{ gap: theme.spacing.md, paddingHorizontal: theme.spacing.lg }}>
         <Txt variant="label-sm" color="on-surface-muted">
           {digest.target === null ? periodLabel(digest, timeZone) : targetLabel(digest.target)}
         </Txt>
-        <Txt variant="body-lg">{digest.executiveSummary}</Txt>
+        {digestParagraphs(digest.executiveSummary, digest.executiveLinks, stored).map((spans, index) => (
+          <Txt key={index} variant="body-lg">
+            {spanNodes(spans, "body-lg", onOpenArticle)}
+          </Txt>
+        ))}
       </View>
       {digest.sections.map((section) => (
         <View key={section.categoryId} style={{ gap: theme.spacing.sm }}>
           <Txt variant="headline-md" heading style={{ paddingHorizontal: theme.spacing.lg }}>
             {section.categoryName}
           </Txt>
-          {section.lines.map((line, index) => (
-            <View key={index} style={{ gap: theme.spacing.xs }}>
-              <Txt variant="body-md" style={{ paddingHorizontal: theme.spacing.lg }}>
-                {line.text}
-              </Txt>
-              {line.articleIds.flatMap((id) => {
-                const title = titles.get(id);
-                return title === undefined
-                  ? []
-                  : [
-                      <LinkRow key={id} label={title} onPress={() => onOpenArticle(id)}>
-                        <Txt variant="label-sm" color="primary" numberOfLines={2}>
-                          {title}
-                        </Txt>
-                      </LinkRow>,
-                    ];
-              })}
-            </View>
-          ))}
+          {section.lines.map((line, index) => {
+            const spans = digestParagraphs(line.text, line.links, stored).flat();
+            const inText = new Set(spans.map((span) => span.articleId));
+            return (
+              <View key={index} style={{ gap: theme.spacing.xs }}>
+                <Txt variant="body-md" style={{ paddingHorizontal: theme.spacing.lg }}>
+                  {spanNodes(spans, "body-md", onOpenArticle)}
+                </Txt>
+                {/* A source the text does not link to is listed by its title. */}
+                {line.articleIds.flatMap((id) => {
+                  const title = titles.get(id);
+                  return title === undefined || inText.has(id)
+                    ? []
+                    : [
+                        <LinkRow key={id} label={title} onPress={() => onOpenArticle(id)}>
+                          <Txt variant="label-sm" color="primary" numberOfLines={2}>
+                            {title}
+                          </Txt>
+                        </LinkRow>,
+                      ];
+                })}
+              </View>
+            );
+          })}
         </View>
       ))}
     </View>

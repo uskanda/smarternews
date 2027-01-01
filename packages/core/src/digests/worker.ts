@@ -15,6 +15,7 @@ import {
 import { getSettings } from "../db/settings.ts";
 import { LlmLimitError, type TaskRunner } from "../llm/runner.ts";
 import { CATCH_UP_MS, latestSlot } from "../runs/scheduler.ts";
+import { parseDigestLinks } from "./links.ts";
 
 export interface DigestDeps {
   db: Database;
@@ -38,8 +39,8 @@ export interface DigestRequestOptions {
 
 /**
  * Makes one digest of the period that ends now, or of the list given, and stores it. The model is not called
- * for a period or a list without articles, nor once an allowance is used up. Ids of source articles that were not in the input are dropped, and
- * the sections are put in the order of the categories. Nothing is thrown: a failure is recorded with the call.
+ * for a period or a list without articles, nor once an allowance is used up. Ids of source articles that were not in the input are dropped, the marks of
+ * links are taken out of the text and kept as places, and the sections are put in the order of the categories. Nothing is thrown: a failure is recorded with the call.
  */
 export async function makeDigest(deps: DigestDeps, options: DigestRequestOptions): Promise<DigestOutcome> {
   const { db, clock, runner } = deps;
@@ -83,8 +84,14 @@ export async function makeDigest(deps: DigestDeps, options: DigestRequestOptions
     .map((section) => ({
       categoryId: section.categoryId,
       categoryName: categories[order.get(section.categoryId)!]!.name,
-      lines: section.lines.map((line) => ({ text: line.text, articleIds: [...new Set(line.articleIds.filter((id) => given.has(id)))] })),
+      lines: section.lines.map((line) => {
+        const { text, links } = parseDigestLinks(line.text, given);
+        // An article the text links to is a source of the line, named as one or not.
+        const articleIds = [...new Set([...line.articleIds.filter((id) => given.has(id)), ...links.map((link) => link.articleId)])];
+        return { text, articleIds, links };
+      }),
     }));
+  const summary = parseDigestLinks(output.executiveSummary, given);
   // A scheduled time made up for by another path in the meantime keeps the digest it has.
   if (options.slot !== null && hasDigestForSlot(db, options.slot)) return { status: "failed" };
   const id = saveDigest(db, {
@@ -93,7 +100,8 @@ export async function makeDigest(deps: DigestDeps, options: DigestRequestOptions
     createdAt: clock().toISOString(),
     trigger: options.trigger,
     slot: options.slot,
-    executiveSummary: output.executiveSummary,
+    executiveSummary: summary.text,
+    executiveLinks: summary.links,
     sections,
     articleCount: articles.length,
     target,

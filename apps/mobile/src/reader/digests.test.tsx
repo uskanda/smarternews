@@ -95,6 +95,33 @@ describe("the digests screen", () => {
     expect(await screen.findByRole("header", { name: "Patch released" })).toBeOnTheScreen();
   });
 
+  it("makes the words that speak of an article open it, in the summary and in a line, and sets each paragraph apart", async () => {
+    const server = await makeServer("2026-03-01T07:00:00.000Z");
+    const security = await server.category("Security");
+    const patched = await server.article(security.id, { title: "Patch released" });
+    await server.digest({
+      executiveSummary: "A fix shipped.\n\nTools got faster.",
+      executiveLinks: [{ start: 2, end: 5, articleId: patched }],
+      sections: [
+        {
+          categoryId: security.id,
+          categoryName: "Security",
+          lines: [{ text: "Update soon: the patch is out.", articleIds: [patched], links: [{ start: 13, end: 22, articleId: patched }] }],
+        },
+      ],
+    });
+    await renderApp({ server, url: "/digests" });
+
+    expect(await screen.findByText("A fix shipped.")).toBeOnTheScreen();
+    expect(screen.getByText("Tools got faster.")).toBeOnTheScreen();
+    expect(screen.getByRole("link", { name: "the patch" })).toBeOnTheScreen();
+    // A source the line links to in its text is not listed again below it.
+    expect(screen.queryByRole("button", { name: "Patch released" })).toBeNull();
+    await userEvent.setup().press(screen.getByRole("link", { name: "fix" }));
+
+    expect(await screen.findByRole("header", { name: "Patch released" })).toBeOnTheScreen();
+  });
+
   it("says there is no digest yet when there is none", async () => {
     const server: TestServer = await makeServer();
     await renderApp({ server });
