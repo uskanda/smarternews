@@ -37,7 +37,7 @@ function server(build: "built" | "not-built") {
     digests: new DigestWorker({ db, clock, runner }),
     trials: new TopicTrials({ db, clock, runner, judgeBatchSize: 30 }),
     images: { key: IMAGE_KEY, proxy: new ImageProxy({ fetcher, cache: new ImageCache({ dir: join(dir, "..", "image-cache"), maxBytes: 1000, maxAgeMs: 1000, clock }) }) },
-    tokens: { api: API_TOKEN, feed: FEED_TOKEN },
+    tokens: { api: API_TOKEN, feed: FEED_TOKEN, digest: "unused" },
     version: "9.9.9",
     webDir: dir,
   });

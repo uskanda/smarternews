@@ -159,6 +159,7 @@ import {
   type Clock,
   type Database,
   type DigestList,
+  type LatestDigest,
   type DigestWorker,
   type Feed,
   type FeedFetchResult,
@@ -200,7 +201,8 @@ export interface AppDeps {
   trials: TopicTrials;
   /** The relay of images: the key that signs their URLs, and what fetches and keeps them. */
   images: { key: Uint8Array; proxy: ImageProxy };
-  tokens: { api: string; feed: string };
+  /** Each token opens its own paths and no others: the API, the RSS feeds, and the delivery of the latest digest. */
+  tokens: { api: string; feed: string; digest: string };
   version: string;
   /** The news engines the runs ask. Searches of an engine they no longer ask are not pointed out. Every engine counts without it. */
   newsEngines?: readonly string[];
@@ -214,6 +216,12 @@ function sameToken(given: string | undefined, expected: string): boolean {
   if (given === undefined) return false;
   const digest = (value: string) => createHash("sha256").update(value).digest();
   return timingSafeEqual(digest(given), digest(expected));
+}
+
+/** The token of the `Authorization` header, when it is a bearer token. */
+function bearerToken(c: Context): string | undefined {
+  const header = c.req.header("authorization");
+  return header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : undefined;
 }
 
 function errorBody(code: ApiError["error"]["code"], message: string, fields?: ApiError["error"]["fields"]): ApiError {
@@ -293,6 +301,21 @@ export function createApp(deps: AppDeps): Hono {
     return c.body(xml, 200, { "content-type": "application/rss+xml; charset=utf-8" });
   });
 
+  // ---- the latest digest: read-only, with its own token ------------------------------------------
+
+  // For another program of the reader, such as a dashboard: the token opens this path and nothing else. Reading
+  // here is not a reader opening the digest, so nothing is recorded, and no model is called.
+  app.get("/digests/latest.json", (c) => {
+    const headers = { "cache-control": "no-store" };
+    if (!sameToken(bearerToken(c), deps.tokens.digest)) {
+      return c.json(errorBody("unauthorized", "a valid digest token is required"), 401, headers);
+    }
+    const [latest] = listDigests(db, { limit: 1, kind: "period" });
+    if (!latest) return c.json(errorBody("not_found", "no digest of a period is stored"), 404, headers);
+    const body: LatestDigest = { ...getDigest(db, latest.id), lastFailure: lastDigestFailure(db) };
+    return c.json(body, 200, headers);
+  });
+
   // ---- API ---------------------------------------------------------------------------------------
 
   const api = new Hono();
@@ -328,9 +351,7 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   api.use("*", async (c, next) => {
-    const header = c.req.header("authorization");
-    const token = header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : undefined;
-    if (!sameToken(token, deps.tokens.api)) return c.json(errorBody("unauthorized", "a valid API token is required"), 401);
+    if (!sameToken(bearerToken(c), deps.tokens.api)) return c.json(errorBody("unauthorized", "a valid API token is required"), 401);
     return next();
   });
 

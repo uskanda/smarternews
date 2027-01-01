@@ -31,7 +31,8 @@ const USAGE = `Usage: smarternews <command>
   export [file]         write the settings file to standard output or to a file
   opml-import <file>    subscribe to the feeds of an OPML file that are not subscribed yet
   opml-export [file]    write the subscribed feeds as OPML to standard output or to a file
-  token [api|feed]      print a token, creating it when there is none
+  token [api|feed|digest]
+                        print a token, creating it when there is none
 `;
 
 export function parseListen(listen: string): { hostname: string; port: number } {
@@ -185,12 +186,13 @@ function opmlExportCommand(io: CliIo, file: string | undefined): number {
 }
 
 function tokenCommand(io: CliIo, which: string | undefined): number {
-  if (which !== undefined && which !== "api" && which !== "feed") {
-    io.stderr("token: choose api or feed\n");
+  if (which !== undefined && which !== "api" && which !== "feed" && which !== "digest") {
+    io.stderr("token: choose api, feed or digest\n");
     return 2;
   }
   const paths = resolvePaths(io.env, io.home);
-  io.stdout(`${ensureToken(which === "feed" ? paths.feedTokenFile : paths.apiTokenFile).token}\n`);
+  const file = which === "feed" ? paths.feedTokenFile : which === "digest" ? paths.digestTokenFile : paths.apiTokenFile;
+  io.stdout(`${ensureToken(file).token}\n`);
   return 0;
 }
 

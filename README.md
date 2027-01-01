@@ -51,6 +51,8 @@ curl -s -H "Authorization: Bearer $TOKEN" "$API/api/v1/articles?unread=true"
 curl -s "$API/rss/all.xml?token=$FEED_TOKEN"
 ```
 
+A third token, `token digest`, opens `GET /digests/latest.json` and nothing else. It is for a program that only shows the latest digest, such as a dashboard (see [docs/api.md](docs/api.md#the-latest-digest-for-another-program)).
+
 ## Web app
 
 The web app is a three-pane reader: views and categories on the left, the list of articles in the middle, the article on the right. On a narrow screen it shows one pane at a time. The section "この端末の設定" of the settings offers four choices for how it looks: follow the device, light, dark, or dark blue. Following the device is the default: light on a light device, dark blue on a dark one. Everything in that section is kept in the browser, not on the server. Drag the border of the left or the middle pane to change its width, or focus the border and use the arrow keys; a double click restores the usual width. The widths are kept in the browser.

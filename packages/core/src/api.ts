@@ -2026,6 +2026,15 @@ export const digestSchema = digestSummarySchema.extend({
 });
 export type Digest = z.infer<typeof digestSchema>;
 
+/**
+ * What the delivery of the latest digest answers: the newest digest of a period as one digest is answered, with
+ * the latest attempt that failed with no digest made since, or null.
+ */
+export const latestDigestSchema = digestSchema.extend({
+  lastFailure: z.object({ at: z.string(), message: z.string() }).nullable(),
+});
+export type LatestDigest = z.infer<typeof latestDigestSchema>;
+
 export const digestListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
   /** `period`: only the digests of a period, leaving out those made of a list. Every digest when left out. */

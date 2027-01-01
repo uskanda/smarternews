@@ -65,6 +65,32 @@ describe("the fetchers of the runtime", () => {
   });
 });
 
+describe("the digest token", () => {
+  it("is made at the first start in the configuration directory for its owner only, and opens the latest digest", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sn-runtime-"));
+    const env = { SMARTERNEWS_CONFIG_DIR: join(root, "config"), SMARTERNEWS_DATA_DIR: join(root, "data") };
+    const first = createRuntime({ env, home: root });
+    const path = join(root, "config", "digest-token");
+    const logged: string[] = [];
+    expect(first.newTokenFiles).toContain(path);
+    announceNewFiles(first, { stdout: (text) => void logged.push(text) });
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    const token = readFileSync(path, "utf8").trim();
+    // The start-up says where the token is, and never what it is.
+    expect(logged.join("")).toContain(`created a token file: ${path}`);
+    expect(logged.join("")).not.toContain(token);
+    // No digest is stored yet: the token is accepted, and there is nothing to give.
+    expect((await first.app.request("/digests/latest.json", { headers: { authorization: `Bearer ${token}` } })).status).toBe(404);
+    expect((await first.app.request("/digests/latest.json")).status).toBe(401);
+    first.close();
+
+    const second = createRuntime({ env, home: root });
+    expect(second.newTokenFiles).toEqual([]);
+    expect(readFileSync(path, "utf8").trim()).toBe(token);
+    second.close();
+  });
+});
+
 describe("the key that signs image URLs", () => {
   it("is made once in the data directory for its owner only, and used again after a restart", async () => {
     const root = mkdtempSync(join(tmpdir(), "sn-runtime-"));

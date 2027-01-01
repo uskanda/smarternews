@@ -8,6 +8,7 @@ describe("resolvePaths", () => {
     expect(paths.dbFile).toBe("/srv/user/.local/share/smarternews/db.sqlite");
     expect(paths.apiTokenFile).toBe("/srv/user/.config/smarternews/api-token");
     expect(paths.feedTokenFile).toBe("/srv/user/.config/smarternews/feed-token");
+    expect(paths.digestTokenFile).toBe("/srv/user/.config/smarternews/digest-token");
   });
 
   it("uses XDG_CONFIG_HOME and XDG_DATA_HOME when they are set", () => {
